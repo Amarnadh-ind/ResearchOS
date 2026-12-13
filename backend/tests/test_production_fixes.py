@@ -182,3 +182,49 @@ def test_long_roles_get_long_timeouts():
     mgr = LLMManager()
     assert mgr._timeout_for(AgentRole.WRITER) >= 120
     assert mgr._timeout_for(AgentRole.PLANNER) >= 30
+
+
+def test_firecrawl_v1_base_url_is_upgraded_to_v2():
+    from services.firecrawl_service import _v2_base
+
+    assert _v2_base("https://api.firecrawl.dev/v1") == "https://api.firecrawl.dev/v2"
+    assert _v2_base("https://api.firecrawl.dev/v1/") == "https://api.firecrawl.dev/v2"
+    assert _v2_base("https://api.firecrawl.dev/v2") == "https://api.firecrawl.dev/v2"
+    assert _v2_base("") == "https://api.firecrawl.dev/v2"
+
+
+@pytest.mark.asyncio
+async def test_firecrawl_retries_once_after_rate_limit(monkeypatch):
+    from services import firecrawl_service as fs
+
+    svc = fs.FirecrawlService()
+    limited = MagicMock(status_code=429, headers={"retry-after": "1"})
+    ok = MagicMock(status_code=200)
+    ok.json.return_value = {"success": True, "data": {"markdown": RAIL_TEXT * 3, "metadata": {}}}
+    client = MagicMock()
+    client.post = AsyncMock(side_effect=[limited, ok])
+    svc._http_client = client
+    monkeypatch.setattr(fs.asyncio, "sleep", AsyncMock())
+    page = await svc._scrape_via_sdk("https://example.org/rail", 15000)
+    assert client.post.call_count == 2 and page.word_count > 30
+
+
+def test_dangling_citation_markers_are_removed():
+    from services.citation_verifier import strip_unresolved_markers, unresolved_markers
+
+    secs = [{"heading": "A", "content": "Kept [2]. Gone [7]. Mixed [3, 9]. Range [4-6]. Years [1990-2024].",
+             "subsections": [{"content": "Only bad [12]."}]}]
+    removed = strip_unresolved_markers(secs, 4)
+    assert secs[0]["content"] == "Kept [2]. Gone. Mixed [3]. Range [4]. Years [1990-2024]."
+    assert secs[0]["subsections"][0]["content"] == "Only bad."
+    assert removed == 5
+    assert unresolved_markers(secs, 4) == []
+
+
+def test_untitled_pdf_title_falls_back_to_better_title():
+    from services.citation_verifier import verify_citations
+
+    sources = [{"url": "https://iima.ac.in/x.pdf", "title": "Untitled Document"}]
+    documents = [{"source_url": "https://iima.ac.in/x.pdf", "title": "Indian Railways: Restructuring Study"}]
+    verified, _, _ = verify_citations([{"url": "https://iima.ac.in/x.pdf"}], sources, documents)
+    assert verified[0]["title"] == "Indian Railways: Restructuring Study"

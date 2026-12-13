@@ -36,7 +36,8 @@ class FirecrawlExtractAgent(BaseAgent):
         # Get URLs to browse, ranked by combined relevance+quality
         # Try up to twice as many candidates as we need: some sites block
         # scrapers or return paywalls, and the best `max_pages` are kept.
-        candidates = search_results[: max(max_pages * 2, max_pages + 4)]
+        # Bounded by the Firecrawl plan's per-minute limit.
+        candidates = search_results[: max_pages + 2]
         scored = []
         for r in candidates:
             score = r.get("relevance_score", 0.5) * 0.5 + r.get("source_quality", 0.5) * 0.5

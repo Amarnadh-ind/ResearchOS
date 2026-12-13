@@ -56,7 +56,7 @@ class Settings(BaseSettings):
 
     # ── Firecrawl ────────────────────────────────────────
     firecrawl_api_key: str = ""
-    firecrawl_base_url: str = "https://api.firecrawl.dev/v1"
+    firecrawl_base_url: str = "https://api.firecrawl.dev/v2"
 
     # ── Web Search ───────────────────────────────────────
     tavily_api_key: str = ""

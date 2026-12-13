@@ -1019,7 +1019,15 @@ async def ieee_formatter_node(state: ResearchState) -> dict:
     data["citations"] = verified_citations
     dropped = max(0, len(model_refs) - len(data["references"]))
     bad_markers = unresolved_markers(data.get("sections", []), len(data["references"]))
-    data["unresolved_citation_markers"] = bad_markers
+    if bad_markers:
+        from services.citation_verifier import strip_unresolved_markers
+
+        data["removed_citation_markers"] = strip_unresolved_markers(
+            data.get("sections", []), len(data["references"])
+        )
+    data["unresolved_citation_markers"] = unresolved_markers(
+        data.get("sections", []), len(data["references"])
+    )
     if dropped or bad_markers:
         logger.warning(
             "reference_integrity_gate",

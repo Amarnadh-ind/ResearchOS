@@ -27,7 +27,9 @@ class FirecrawlService:
     def __init__(self):
         self.settings = get_settings()
         self._api_key = self.settings.firecrawl_api_key
-        self._base_url = self.settings.firecrawl_base_url
+        # Firecrawl removed v1 (HTTP 410 ENDPOINT_REMOVED); v2 keeps the same
+        # /scrape path and response shape. Upgrade old configured URLs.
+        self._base_url = _v2_base(self.settings.firecrawl_base_url)
         self._client = None
         self._http_client = None
 
@@ -334,11 +336,19 @@ class FirecrawlService:
             "onlyMainContent": True,
             "timeout": int(timeout),
         }
-        resp = await self._http_client.post(
-            f"{self._base_url.rstrip('/')}/scrape",
-            json=payload,
-            timeout=timeout / 1000 + 15,
-        )
+        for attempt in range(2):
+            resp = await self._http_client.post(
+                f"{self._base_url.rstrip('/')}/scrape",
+                json=payload,
+                timeout=timeout / 1000 + 15,
+            )
+            if resp.status_code == 429 and attempt == 0:
+                # Plan rate limit (requests per minute): wait for the window, retry once.
+                wait = _retry_after_seconds(resp)
+                logger.info("firecrawl_rate_limited_waiting", url=url, wait_s=wait)
+                await asyncio.sleep(wait)
+                continue
+            break
         if resp.status_code != 200:
             raise RuntimeError(f"Firecrawl HTTP {resp.status_code}: {resp.text[:200]}")
         body = resp.json()
@@ -352,8 +362,8 @@ class FirecrawlService:
         return page
 
     async def _batch_scrape_via_sdk(self, urls: list[str], timeout: int) -> list[BrowsedPage]:
-        """Scrape several URLs concurrently (at most 4 in flight) via the REST API."""
-        sem = asyncio.Semaphore(4)
+        """Scrape several URLs via the REST API, 2 in flight (free plans allow ~10/min)."""
+        sem = asyncio.Semaphore(2)
 
         async def one(u: str):
             async with sem:
@@ -512,6 +522,21 @@ class FirecrawlService:
             return resp.status_code == 200
         except Exception:
             return False
+
+
+def _v2_base(url: str) -> str:
+    url = (url or "https://api.firecrawl.dev/v2").rstrip("/")
+    if url.endswith("/v1"):
+        url = url[: -len("/v1")] + "/v2"
+    return url
+
+
+def _retry_after_seconds(resp) -> float:
+    try:
+        value = float(resp.headers.get("retry-after", ""))
+        return max(1.0, min(value, 30.0))
+    except (TypeError, ValueError):
+        return 15.0
 
 
 _firecrawl_service: FirecrawlService | None = None

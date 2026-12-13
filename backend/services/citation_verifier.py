@@ -60,9 +60,22 @@ def _source_index(sources: list[dict], documents: list[dict] | None = None) -> d
             continue
         merged = index.setdefault(key, {"url": raw_url})
         for field in ("title", "author", "authors", "publication_date", "site_name", "doi"):
-            if rec.get(field) and not merged.get(field):
-                merged[field] = rec[field]
+            value = rec.get(field)
+            if field == "title" and _junk_title(value):
+                continue  # e.g. PDFs whose metadata title is "Untitled Document"
+            if value and not merged.get(field):
+                merged[field] = value
     return index
+
+
+def _junk_title(title) -> bool:
+    t = (str(title or "")).strip().lower()
+    return (
+        not t
+        or t.startswith(("http://", "https://", "www."))
+        or t in {"untitled", "untitled document", "document", "pdf", "home", "index"}
+        or t.startswith("microsoft word -")
+    )
 
 
 def _year(value) -> int | None:
@@ -172,6 +185,41 @@ def remap_markers(text: str, key_remap: dict[str, str]) -> str:
     return re.sub(r"\[\d+\]", _sub, text)
 
 
+def strip_unresolved_markers(sections: list[dict], n_references: int) -> int:
+    """Remove in-text markers that point past the reference list, e.g. [7] of 4.
+
+    A dangling marker claims a source that does not exist. Ranges and lists
+    are trimmed to their valid members ("[2, 9]" -> "[2]"). Returns how many
+    numbers were removed.
+    """
+    removed = 0
+
+    def _fix(m: re.Match) -> str:
+        nonlocal removed
+        kept = []
+        for part in re.split(r"\s*,\s*", m.group(1)):
+            bounds = [int(x) for x in re.split(r"\s*[\u2013-]\s*", part) if x.isdigit()]
+            if not bounds or max(bounds) >= 1000 or max(bounds) - min(bounds) > 200:
+                return m.group(0)  # not a citation (e.g. a year or year range)
+            valid = [n for n in range(min(bounds), max(bounds) + 1) if 1 <= n <= n_references]
+            removed += (max(bounds) - min(bounds) + 1) - len(valid)
+            kept.extend(valid)
+        if not kept:
+            return ""
+        return "[" + ", ".join(str(n) for n in sorted(set(kept))) + "]"
+
+    def _clean(text: str) -> str:
+        text = _MARKER.sub(_fix, text or "")
+        return re.sub(r"[ \t]+([.,;:])", r"\1", text)  # no space left before punctuation
+
+    for sec in sections or []:
+        if "content" in sec:
+            sec["content"] = _clean(sec.get("content", ""))
+        for sub in sec.get("subsections", []) or []:
+            sub["content"] = _clean(sub.get("content", ""))
+    return removed
+
+
 def unresolved_markers(sections: list[dict], n_references: int) -> list[int]:
     """In-text citation numbers that do not correspond to a reference entry."""
     bad: set[int] = set()
@@ -183,7 +231,7 @@ def unresolved_markers(sections: list[dict], n_references: int) -> list[int]:
                 if not bounds:
                     continue
                 lo, hi = min(bounds), max(bounds)
-                if hi - lo > 200:  # not a citation range, e.g. "[1990-2024]"
+                if hi >= 1000 or hi - lo > 200:  # a year or year range, not a citation
                     continue
                 for num in range(lo, hi + 1):
                     if not (1 <= num <= n_references):

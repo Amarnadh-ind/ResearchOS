@@ -104,7 +104,10 @@ class IEEEFormatterAgent(BaseAgent):
                         "subsections": section.get("subsections", []),
                     }
                 )
-            if conclusion:
+            has_conclusion_section = any(
+                "CONCLUSION" in (sec.get("heading") or "").upper() for sec in ieee_sections
+            )
+            if conclusion and not has_conclusion_section:
                 r_num = (
                     roman_numerals[len(ieee_sections)]
                     if len(ieee_sections) < len(roman_numerals)
