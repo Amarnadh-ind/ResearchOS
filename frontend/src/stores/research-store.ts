@@ -15,8 +15,13 @@ export interface ValidationResults {
   page_count_achieved: boolean;
   actual_pages: number;
   requested_pages: number;
-  topic_relevance_passed: boolean;
-  relevance_score: number;
+  /** null when the check did not run (e.g. fast mode). */
+  topic_relevance_passed: boolean | null;
+  relevance_score: number | null;
+  relevance_checked?: boolean;
+  checks_skipped?: string[];
+  unresolved_citation_markers?: number[];
+  generation_mode?: "live" | "mock";
   sources_met: boolean;
   actual_sources: number;
   min_sources: number;

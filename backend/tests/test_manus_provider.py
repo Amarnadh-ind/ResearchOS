@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from tests.conftest import expect_llm_unavailable
+
 # Ensure backend directory is in the path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -84,7 +86,7 @@ def setup_mock_client(monkeypatch, mock_post_fn):
 
 @pytest.mark.asyncio
 async def test_manus_only_mode(monkeypatch, capsys):
-    """Test that when LLM_PROVIDER=manus, we only try Manus and then fall back to mock-fallback."""
+    """Test that when LLM_PROVIDER=manus, we only try Manus and then raise LLMUnavailableError (no silent mock)."""
     monkeypatch.setenv("LLM_PROVIDER", "manus")
     monkeypatch.setenv("MANUS_API_KEY", "test-manus-key")
     monkeypatch.setenv("GEMMA_API_KEY", "test-gemma-key")
@@ -105,11 +107,10 @@ async def test_manus_only_mode(monkeypatch, capsys):
     await mgr.discover_google_models()
 
     # Run generate
-    res = await mgr.generate(
-        prompt="Test Manus only mode", role=AgentRole.PLANNER, provider="manus"
+    await expect_llm_unavailable(
+        mgr.generate(prompt="Test Manus only mode", role=AgentRole.PLANNER, provider="manus")
     )
 
-    assert res is not None
     # Verify only Manus was called (and no Gemma or Gemini URLs)
     assert len(called_urls) == 1
     assert "manus" in called_urls[0]
@@ -119,8 +120,6 @@ async def test_manus_only_mode(monkeypatch, capsys):
 
     assert "provider_attempt=manus" in stdout
     assert "provider_failed=429" in stdout
-    assert "fallback_to=mock-fallback" in stdout
-    assert "provider_success=true" in stdout  # mock fallback succeeds
 
 
 @pytest.mark.asyncio
@@ -249,9 +248,10 @@ async def test_full_manus_routing_chain(monkeypatch, capsys):
     await mgr.discover_google_models()
 
     # Run generate
-    res = await mgr.generate(prompt="Test full chain", role=AgentRole.PLANNER, provider="auto")
+    await expect_llm_unavailable(
+        mgr.generate(prompt="Test full chain", role=AgentRole.PLANNER, provider="auto")
+    )
 
-    assert res is not None
     # Verify we hit all 5 configured models before falling back to mock
     assert len(called_urls) == 5
     assert "manus" in called_urls[0]
@@ -282,6 +282,3 @@ async def test_full_manus_routing_chain(monkeypatch, capsys):
 
     assert "provider_attempt=gemma-4-26b-a4b-it" in stdout
     assert "provider_failed=429" in stdout
-    assert "fallback_to=mock-fallback" in stdout
-
-    assert "provider_success=true" in stdout

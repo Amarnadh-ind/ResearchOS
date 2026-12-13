@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from tests.conftest import expect_llm_unavailable
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config.models import AgentRole
@@ -195,14 +197,12 @@ async def test_full_chain_failover_to_mock(monkeypatch, capsys):
     mgr = get_llm_manager()
     mgr.settings = get_settings()
 
-    result = await mgr.generate(prompt="Test failover", role=AgentRole.PLANNER, provider="auto")
+    await expect_llm_unavailable(
+        mgr.generate(prompt="Test failover", role=AgentRole.PLANNER, provider="auto")
+    )
 
-    # Must fall back to mock and succeed
-    assert result is not None
-    assert len(result) > 0
-
-    captured = capsys.readouterr()
-    assert "provider_success=true" in captured.out
+    # Must fail closed after trying every real model (no silent mock)
+    assert "provider_failed=429" in capsys.readouterr().out
 
     # Verify all real models were attempted
     for model_id in LLMManager._routing_pool:
@@ -242,7 +242,9 @@ async def test_failover_preserves_role_strategy(monkeypatch, capsys):
     mgr.settings = get_settings()
 
     # WRITER role = QUALITY strategy → should try highest-priority first
-    await mgr.generate(prompt="Test", role=AgentRole.WRITER, provider="auto")
+    await expect_llm_unavailable(
+        mgr.generate(prompt="Test", role=AgentRole.WRITER, provider="auto")
+    )
 
     # The first attempted model should be the highest-priority one (gemini-2.5-flash)
     assert len(attempted_models) > 0

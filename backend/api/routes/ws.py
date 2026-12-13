@@ -137,79 +137,136 @@ def strip_event_for_activity(event: dict) -> dict:
     return result
 
 
+POLL_INTERVAL_SECONDS = 1.0
+HEARTBEAT_SECONDS = 15.0
+UNKNOWN_SESSION_GRACE_SECONDS = 30.0
+TERMINAL_STATUSES = ("completed", "failed", "cancelled")
+CLOSE_NORMAL = 1000
+CLOSE_SESSION_NOT_FOUND = 4404
+
+
+def _strip_state(state: dict) -> dict:
+    """Never send full paper bodies over the socket."""
+    stripped = {}
+    for k, v in state.items():
+        if k in LARGE_PAYLOAD_KEYS:
+            continue
+        if isinstance(v, str) and len(v) > ACTIVITY_MESSAGE_LIMIT:
+            stripped[k] = preview(v, ACTIVITY_MESSAGE_LIMIT)
+        else:
+            stripped[k] = v
+    return stripped
+
+
+def _parse_since(raw: str | None) -> int:
+    try:
+        return max(0, int(raw or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 @router.websocket("/ws/research/{session_id}")
 async def research_websocket(websocket: WebSocket, session_id: str):
-    """WebSocket endpoint for live research updates.
+    """Live research updates with resumable delivery.
 
-    Events sent to the activity stream are stripped of large payloads.
-    Full responses remain in backend storage (Redis/Postgres) and
-    are accessible via the Sources, Paper, and Diagnostics tabs.
+    Protocol:
+    * Each ``agent_event`` carries ``seq`` (1-based position in the session's
+      event log). Clients reconnect with ``?since=<last seq seen>`` and receive
+      only newer events, so a reconnect never duplicates or loses events.
+    * ``status`` is sent once on connect and then only when it changes.
+    * ``heartbeat`` is sent when nothing else was sent for 15 s, which keeps
+      idle proxies from dropping the connection during long LLM calls.
+      Client ``{"type": "ping"}`` is answered with ``{"type": "pong"}``.
+    * On a terminal status the server sends ``pipeline_complete`` and closes
+      with 1000. An unknown session is closed with 4404 after a short grace
+      period (the pipeline writes its first state a moment after creation).
+
+    The socket is a notification channel only: the authoritative state is
+    GET /api/research/{id}, which clients should re-read after reconnecting.
     """
     await websocket.accept()
-
-    if session_id not in _connections:
-        _connections[session_id] = []
-    _connections[session_id].append(websocket)
-
-    logger.info("ws_connected", session_id=session_id)
+    _connections.setdefault(session_id, []).append(websocket)
+    sent_upto = _parse_since(websocket.query_params.get("since"))
+    logger.info("ws_connected", session_id=session_id, since=sent_upto)
 
     session_mem = get_session_memory()
-    last_event_idx = 0
+    loop = asyncio.get_running_loop()
+    connected_at = loop.time()
+    last_send = connected_at
+    last_status_json: str | None = None
+    closed = asyncio.Event()
+
+    async def _receiver():
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("type") == "ping":
+                    await websocket.send_json({"type": "pong"})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            closed.set()
+
+    receiver = asyncio.create_task(_receiver())
 
     try:
-        while True:
-            # Poll for new events
-            events = await session_mem.get_events(session_id, start=last_event_idx)
-            state = await session_mem.get_state(session_id)
-
-            if events:
-                for event in events:
-                    # Strip large payloads before sending to frontend
-                    activity_event = strip_event_for_activity(event)
-                    await websocket.send_json(
-                        {
-                            "type": "agent_event",
-                            "data": activity_event,
-                        }
-                    )
-                last_event_idx += len(events)
-
-            if state:
-                # Strip state too — never send full paper body over WS
-                stripped_state = {}
-                for k, v in state.items():
-                    if k in LARGE_PAYLOAD_KEYS:
-                        continue  # Skip full content fields
-                    elif isinstance(v, str) and len(v) > ACTIVITY_MESSAGE_LIMIT:
-                        stripped_state[k] = preview(v, ACTIVITY_MESSAGE_LIMIT)
-                    else:
-                        stripped_state[k] = v
-
+        while not closed.is_set():
+            events = await session_mem.get_events(session_id, start=sent_upto)
+            for offset, event in enumerate(events, start=1):
                 await websocket.send_json(
                     {
-                        "type": "status",
-                        "data": stripped_state,
+                        "type": "agent_event",
+                        "seq": sent_upto + offset,
+                        "data": strip_event_for_activity(event),
                     }
                 )
+            if events:
+                sent_upto += len(events)
+                last_send = loop.time()
 
-                # Check if completed or failed
-                if state.get("status") in ("completed", "failed"):
+            state = await session_mem.get_state(session_id)
+            if state:
+                stripped_state = _strip_state(state)
+                status_json = json.dumps(stripped_state, sort_keys=True, default=str)
+                if status_json != last_status_json:
                     await websocket.send_json(
-                        {
-                            "type": "pipeline_complete",
-                            "data": stripped_state,
-                        }
+                        {"type": "status", "seq": sent_upto, "data": stripped_state}
                     )
-                    break
+                    last_status_json = status_json
+                    last_send = loop.time()
 
-            await asyncio.sleep(1)  # Poll interval
+                if state.get("status") in TERMINAL_STATUSES:
+                    await websocket.send_json(
+                        {"type": "pipeline_complete", "seq": sent_upto, "data": stripped_state}
+                    )
+                    await websocket.close(code=CLOSE_NORMAL)
+                    break
+            elif loop.time() - connected_at > UNKNOWN_SESSION_GRACE_SECONDS:
+                await websocket.send_json({"type": "error", "data": {"code": "session_not_found"}})
+                await websocket.close(code=CLOSE_SESSION_NOT_FOUND)
+                break
+
+            if loop.time() - last_send >= HEARTBEAT_SECONDS:
+                await websocket.send_json({"type": "heartbeat", "seq": sent_upto})
+                last_send = loop.time()
+
+            try:
+                await asyncio.wait_for(closed.wait(), timeout=POLL_INTERVAL_SECONDS)
+            except asyncio.TimeoutError:
+                pass
 
     except WebSocketDisconnect:
         logger.info("ws_disconnected", session_id=session_id)
     except Exception as e:
         logger.error("ws_error", session_id=session_id, error=str(e))
     finally:
-        if session_id in _connections:
-            _connections[session_id].remove(websocket)
-            if not _connections[session_id]:
-                del _connections[session_id]
+        receiver.cancel()
+        conns = _connections.get(session_id)
+        if conns and websocket in conns:
+            conns.remove(websocket)
+            if not conns:
+                _connections.pop(session_id, None)

@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from tests.conftest import expect_llm_unavailable
+
 # Ensure backend directory is in the path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -98,6 +100,6 @@ async def test_mock_mode_falls_back_to_mock_when_all_fail(monkeypatch):
     monkeypatch.setattr("httpx.AsyncClient", lambda *args, **kwargs: mock_async_client)
 
     # Under new requirements, it should fall back to mock-fallback and return successfully
-    res = await client.complete(role=AgentRole.PLANNER, system_prompt="system", user_prompt="user")
-    assert res is not None
-    assert len(res) > 0
+    await expect_llm_unavailable(
+        client.complete(role=AgentRole.PLANNER, system_prompt="system", user_prompt="user")
+    )

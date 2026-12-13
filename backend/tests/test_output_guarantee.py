@@ -1,6 +1,10 @@
 """
-Tests for Output Guarantee
-Verifies that the pipeline always produces output even when all models are exhausted.
+Tests for the no-fabrication guarantee.
+
+When every real model is exhausted the LLM layer must fail closed
+(LLMUnavailableError) instead of substituting canned mock text that the
+pipeline would present as a researched paper. Mock output is produced only
+when MOCK_LLM=true is set explicitly.
 """
 
 import os
@@ -15,6 +19,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from config.models import AgentRole
 from services.llm_manager import LLMManager, get_llm_manager
 from services.quota_tracker import reset_quota_tracker
+from tests.conftest import expect_llm_unavailable
 
 
 @pytest.fixture(autouse=True)
@@ -83,8 +88,8 @@ def setup_all_fail_client(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pipeline_completes_when_all_models_exhausted(monkeypatch):
-    """Mock fallback ensures pipeline completion even when all real models fail."""
+async def test_all_models_exhausted_fails_closed(monkeypatch):
+    """With every real model failing, generate() raises instead of inventing text."""
     setup_all_fail_client(monkeypatch)
     await LLMManager.discover_google_models()
 
@@ -93,19 +98,18 @@ async def test_pipeline_completes_when_all_models_exhausted(monkeypatch):
 
     mgr.settings = get_settings()
 
-    result = await mgr.generate(
-        prompt="Write about quantum computing",
-        role=AgentRole.WRITER,
-        provider="auto",
+    await expect_llm_unavailable(
+        mgr.generate(
+            prompt="Write about quantum computing",
+            role=AgentRole.WRITER,
+            provider="auto",
+        )
     )
-
-    assert result is not None
-    assert len(result) > 0
 
 
 @pytest.mark.asyncio
-async def test_each_pipeline_stage_produces_output(monkeypatch):
-    """Every role in the pipeline produces output via mock fallback."""
+async def test_every_pipeline_role_fails_closed(monkeypatch):
+    """No role silently falls back to mock output."""
     setup_all_fail_client(monkeypatch)
     await LLMManager.discover_google_models()
 
@@ -125,20 +129,20 @@ async def test_each_pipeline_stage_produces_output(monkeypatch):
     ]
 
     for role in pipeline_roles:
-        result = await mgr.generate(
-            prompt=f"Test output for {role.value}",
-            role=role,
-            provider="auto",
+        await expect_llm_unavailable(
+            mgr.generate(prompt=f"Test output for {role.value}", role=role, provider="auto")
         )
-        assert result is not None, f"Role {role.value} produced no output"
-        assert len(result) > 0, f"Role {role.value} produced empty output"
 
 
 @pytest.mark.asyncio
-async def test_mock_fallback_produces_valid_json(monkeypatch):
-    """Mock output for JSON-mode agents is parseable JSON."""
+async def test_explicit_mock_mode_produces_valid_json(monkeypatch):
+    """With MOCK_LLM=true (offline demo), mock output for JSON agents is parseable."""
     import json
 
+    monkeypatch.setenv("MOCK_LLM", "true")
+    from config.settings import get_settings as _gs
+
+    _gs.cache_clear()
     setup_all_fail_client(monkeypatch)
     await LLMManager.discover_google_models()
 
@@ -175,8 +179,8 @@ async def test_mock_fallback_produces_valid_json(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mixed_failures_some_real_some_mock(monkeypatch):
-    """Some stages use real models, others fall back to mock."""
+async def test_mixed_failures_real_then_fail_closed(monkeypatch):
+    """A real success is returned; a later total failure raises, never mocks."""
     call_count = {"n": 0}
 
     async def mock_get(url, *args, **kwargs):
@@ -233,9 +237,7 @@ async def test_mixed_failures_some_real_some_mock(monkeypatch):
     result1 = await mgr.generate(prompt="Plan research", role=AgentRole.PLANNER, provider="auto")
     assert result1 == "Real model response"
 
-    # Second call: real models fail, falls back to mock
-    result2 = await mgr.generate(prompt="Write paper", role=AgentRole.WRITER, provider="auto")
-    assert result2 is not None
-    assert len(result2) > 0
-    # Both should have produced output
-    assert result1 != result2  # Different outputs for different roles
+    # Second call: every real model fails -> fail closed
+    await expect_llm_unavailable(
+        mgr.generate(prompt="Write paper", role=AgentRole.WRITER, provider="auto")
+    )

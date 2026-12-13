@@ -27,3 +27,18 @@ def clear_api_keys(monkeypatch):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+async def expect_llm_unavailable(coro):
+    """Await coro and assert it fails closed with LLMUnavailableError.
+
+    The pipeline must never substitute mock output for a real model unless
+    MOCK_LLM=true. Returns None so call sites can keep `res = ...` shape.
+    """
+    import pytest
+
+    from services.llm_manager import LLMUnavailableError
+
+    with pytest.raises(LLMUnavailableError):
+        await coro
+    return None

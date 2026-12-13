@@ -37,8 +37,10 @@ export interface AgentEvent {
 }
 
 export interface WSMessage {
-  type: "agent_event" | "status" | "pipeline_complete" | "paper_chunk" | "pong";
-  data: AgentEvent | Record<string, unknown>;
+  type: "agent_event" | "status" | "pipeline_complete" | "paper_chunk" | "pong" | "heartbeat" | "error";
+  /** Position in the session event log; agent_event seq values are unique and increasing. */
+  seq?: number;
+  data?: AgentEvent | Record<string, unknown>;
 }
 
 export interface PipelineAgent {

@@ -20,6 +20,22 @@ from services.quota_tracker import get_quota_tracker
 
 logger = structlog.get_logger()
 
+
+class LLMUnavailableError(RuntimeError):
+    """Raised when no real LLM provider could produce a response.
+
+    The pipeline must fail honestly in this case. Canned mock output is only
+    produced when mock mode is explicitly enabled (MOCK_LLM=true or
+    LLM_PROVIDER=mock), never as a silent substitute for a real model.
+    """
+
+
+def mock_mode_enabled() -> bool:
+    """True only when mock output was explicitly requested via configuration."""
+    settings = get_settings()
+    return bool(settings.mock_llm) or (settings.llm_provider or "").lower() == "mock"
+
+
 # Cost per 1M tokens: (input, output) in USD
 COST_METRICS = {
     "gemma-4-31b": (0.10, 0.40),
@@ -196,7 +212,9 @@ class LLMManager:
         for line in pool_display:
             print(line)
         print(f"\n  Total models: {len(cls._routing_pool)}")
-        print("  Mock fallback: always available")
+        print(
+            f"  Mock fallback: {'enabled (MOCK_LLM)' if mock_mode_enabled() else 'disabled - pipeline fails if all models fail'}"
+        )
         print("=" * 70 + "\n", flush=True)
 
         logger.info(
@@ -226,7 +244,7 @@ class LLMManager:
         for var in ["GEMINI_API_KEY", "GEMMA_API_KEY", "NEMOTRON_API_KEY"]:
             val = os.getenv(var, "")
             present = "true" if val else "false"
-            masked = val[:12] + "..." if val else ""
+            masked = f"len={len(val)}" if val else ""  # never print key material
             print(f"  - {var}: present={present} {f'({masked})' if val else ''}")
 
         # Discover models dynamically
@@ -394,7 +412,7 @@ class LLMManager:
         prov = (preferred_provider or settings.llm_provider or "auto").lower()
 
         # If mock is forced, skip everything
-        if prov == "mock":
+        if prov == "mock" or settings.mock_llm:
             return [("mock", "mock-fallback")]
 
         strategy = get_role_strategy(role)
@@ -429,9 +447,9 @@ class LLMManager:
         if len(candidates) > max_real_models:
             candidates = candidates[:max_real_models]
 
-        # Always append mock fallback
-        candidates.append(("mock", "mock-fallback"))
-
+        # No silent mock fallback: if every real model fails, generate() raises
+        # LLMUnavailableError so the session is marked failed instead of
+        # producing fabricated content that looks like a real paper.
         return candidates
 
     # Keep backward compatibility
@@ -489,11 +507,10 @@ class LLMManager:
                 continue
 
             # Single attempt on first available provider
-            key = (
-                getattr(self.settings, f"{prov}_api_key", "")
-                or self.settings.gemini_api_key
-                or self.settings.gemma_api_key
-            )
+            key = self._api_key_for(prov)
+            if not key:
+                # Never send one provider's key to another provider.
+                continue
             start_time = time.monotonic()
 
             try:
@@ -550,14 +567,32 @@ class LLMManager:
                     print("fallback_to=none", flush=True)
                 # Fall through to next candidate (mock or next provider)
 
-        # Final fallback: mock is always available
-        from config.settings import active_topic_var
-        from services.mock_llm import generate_mock_completion
+        # Every real provider failed or was unavailable. Fail closed.
+        logger.error(
+            "llm_unavailable",
+            role=getattr(role, "value", str(role)),
+            candidates=[m for _, m in candidates],
+        )
+        raise LLMUnavailableError(
+            f"No LLM provider could serve role '{getattr(role, 'value', role)}'. "
+            "Check provider API keys and quotas (see /api/diagnostics). "
+            "Set MOCK_LLM=true only for offline demos."
+        )
 
-        topic = active_topic_var.get() or prompt
-        content = generate_mock_completion(role, system_prompt or "", prompt, topic)
-        print("provider_success=true", flush=True)
-        return content
+    def _api_key_for(self, provider: str) -> str:
+        """Return the key that belongs to this provider only.
+
+        Gemma models are served by the Google Generative Language API, so a
+        Gemini key is a valid credential for them (and vice versa). No other
+        cross-provider substitution is allowed: it would leak a Google key to
+        OpenRouter, OpenAI, xAI, NVIDIA or Manus.
+        """
+        own = getattr(self.settings, f"{provider}_api_key", "") or ""
+        if own:
+            return own
+        if provider in ("gemini", "gemma"):
+            return self.settings.gemini_api_key or self.settings.gemma_api_key or ""
+        return ""
 
     async def _call_provider_api(
         self,

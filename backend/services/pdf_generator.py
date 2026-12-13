@@ -410,13 +410,138 @@ def _escape_html(text: str) -> str:
     return escape(str(text), quote=True)
 
 
+_RAW_HTML_ALLOWED_TAGS = {
+    "div",
+    "span",
+    "figure",
+    "figcaption",
+    "p",
+    "br",
+    "b",
+    "i",
+    "em",
+    "strong",
+    "sub",
+    "sup",
+    "svg",
+    "g",
+    "defs",
+    "marker",
+    "circle",
+    "ellipse",
+    "rect",
+    "line",
+    "polyline",
+    "polygon",
+    "path",
+    "text",
+    "tspan",
+    "title",
+    "desc",
+    "lineargradient",
+    "stop",
+}
+_RAW_HTML_ALLOWED_ATTRS = {
+    "class",
+    "id",
+    "style",
+    "title",
+    "xmlns",
+    "viewbox",
+    "preserveaspectratio",
+    "width",
+    "height",
+    "x",
+    "y",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "dx",
+    "dy",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "d",
+    "points",
+    "fill",
+    "fill-opacity",
+    "stroke",
+    "stroke-width",
+    "stroke-dasharray",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-opacity",
+    "opacity",
+    "transform",
+    "text-anchor",
+    "dominant-baseline",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "font-style",
+    "marker-end",
+    "marker-start",
+    "markerwidth",
+    "markerheight",
+    "refx",
+    "refy",
+    "orient",
+    "offset",
+    "stop-color",
+    "stop-opacity",
+    "gradientunits",
+}
+_TAG_RE = re.compile(r"<\s*(/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)([^<>]*?)(/?)\s*>")
+_ATTR_RE = re.compile(r"([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
+_UNSAFE_VALUE_RE = re.compile(
+    r"javascript:|vbscript:|data:|expression\s*\(|@import|url\s*\(\s*(?!['\"]?#)|&#|\\",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_tag(match: re.Match) -> str:
+    closing, name, attr_text, self_close = match.groups()
+    tag = name.lower()
+    if tag not in _RAW_HTML_ALLOWED_TAGS:
+        return _escape_html(match.group(0))
+    if closing:
+        return f"</{name}>"
+    kept = []
+    for attr in _ATTR_RE.finditer(attr_text or ""):
+        attr_name, raw_value = attr.group(1), attr.group(2)
+        if attr_name.lower() not in _RAW_HTML_ALLOWED_ATTRS:
+            continue  # drops on*, href, xlink:href, src, srcdoc, formaction, ...
+        if raw_value is None:
+            continue
+        value = raw_value[1:-1] if raw_value[:1] in "\"'" else raw_value
+        if _UNSAFE_VALUE_RE.search(value):
+            continue
+        kept.append(f'{attr_name}="{_escape_html(value)}"')
+    attrs = (" " + " ".join(kept)) if kept else ""
+    return f"<{name}{attrs}{' /' if self_close else ''}>"
+
+
 def _sanitize_raw_html_line(line: str) -> str:
-    """Allow generated SVG/layout fragments while removing executable hooks."""
-    sanitized = re.sub(r"<\s*/?\s*script\b[^>]*>", "", line, flags=re.IGNORECASE)
-    sanitized = re.sub(r"\s+on[a-zA-Z]+\s*=\s*(['\"]).*?\1", "", sanitized)
-    sanitized = re.sub(r"\s+on[a-zA-Z]+\s*=\s*[^\s>]+", "", sanitized)
-    sanitized = re.sub(r"javascript\s*:", "", sanitized, flags=re.IGNORECASE)
-    return sanitized
+    """Allowlist sanitizer for generated SVG/layout fragments.
+
+    Only known-safe layout and SVG tags and presentational attributes survive.
+    Every other tag (iframe, object, embed, img, script, link, meta, style,
+    foreignObject, a, ...) is escaped to text, and every attribute that is not
+    on the allowlist (event handlers, href/src, srcdoc, ...) is dropped. This
+    matters because papers are rendered by Chromium from a file:// URL, where
+    an injected iframe could read local files into the PDF.
+    """
+    pieces = []
+    last = 0
+    for m in _TAG_RE.finditer(line):
+        pieces.append(_escape_html(line[last : m.start()]).replace("&amp;", "&"))
+        pieces.append(_sanitize_tag(m))
+        last = m.end()
+    pieces.append(_escape_html(line[last:]).replace("&amp;", "&"))
+    return "".join(pieces)
 
 
 def _font_css_from_name(font: str) -> str:

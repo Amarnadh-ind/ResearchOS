@@ -7,19 +7,20 @@
 [![Render](https://img.shields.io/badge/Deployed%20on-Render-46e3ff?logo=render&logoColor=white)](https://render.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Autonomous Multi-Agent Research Laboratory** — ResearchOS accepts short research prompts and autonomously produces IEEE-grade academic papers with verified citations. It orchestrates 10 specialized AI agents through a LangGraph pipeline backed by OpenRouter models.
+**Autonomous Multi-Agent Research Laboratory** — ResearchOS accepts a research prompt and produces an IEEE-style draft paper whose references are restricted to sources it actually retrieved. It orchestrates specialized AI agents through a LangGraph pipeline with multi-provider LLM routing.
+
+> Generated papers are drafts. They are not peer-reviewed, and ResearchOS does not certify IEEE compliance, originality or scientific validity.
 
 ---
 
 ## Features
 
 - **10 Specialized AI Agents** — Planner, Search, Browser, Reader, Claims, Critic, Novelty, Citation, Writer, IEEE Formatter
-- **LangGraph Orchestration** — StateGraph-based pipeline with checkpointing and recovery
-- **IEEE-Compliant Output** — Formatted papers with verified citations, traceable claims
-- **Multi-Provider LLM Routing** — Auto-fallback across Gemini, Gemma, Nemotron, OpenRouter, OpenAI, Grok, Manus
-- **Live WebSocket Updates** — Real-time progress streaming to the frontend
-- **RAG-Powered Retrieval** — Hybrid search (BM25 + vector embeddings) with re-ranking
-- **Knowledge Graph** — Neo4j-backed claim-source-concept graph for traceability
+- **LangGraph Orchestration** — StateGraph pipeline (13 nodes). Checkpointing / resume after restart is not implemented yet
+- **Source-verified references** — every reference must match a URL the pipeline retrieved; title and metadata come from the source, not the model. Unresolved in-text markers are reported
+- **Multi-Provider LLM Routing** — quota-aware fallback across Gemini, Gemma, Nemotron, OpenRouter, OpenAI, Grok, Manus. If every provider fails the run fails with a clear error; it never substitutes canned text
+- **Live WebSocket Updates** — resumable event stream (sequence numbers, `?since=` replay, heartbeats); the UI re-reads state over REST after reconnecting
+- **Retrieval and knowledge graph (in progress)** — hybrid BM25 + vector retrieval (Qdrant) and a Neo4j claim graph exist as modules but are not yet called by the pipeline
 - **Browser Automation** — Playwright-powered web scraping and article extraction
 - **PDF Generation** — Client-side PDF rendering with PyMuPDF and fpdf2
 
@@ -206,17 +207,17 @@ Both services will be available at:
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| GEMINI_API_KEY | Google Gemini API key | No (falls back to mock) |
-| GEMMA_API_KEY | Gemma API key | No (falls back to mock) |
-| NEMOTRON_API_KEY | NVIDIA NIM API key | No (falls back to mock) |
-| OPENROUTER_API_KEY | OpenRouter API key | No (falls back to mock) |
-| OPENAI_API_KEY | OpenAI API key | No (falls back to mock) |
-| GROK_API_KEY | Grok API key | No (falls back to mock) |
-| MANUS_API_KEY | Manus API key | No (falls back to mock) |
+| GEMINI_API_KEY | Google Gemini API key (also used for Gemma) | At least one provider key |
+| GEMMA_API_KEY | Gemma API key | At least one provider key |
+| NEMOTRON_API_KEY | NVIDIA NIM API key | At least one provider key |
+| OPENROUTER_API_KEY | OpenRouter API key | At least one provider key |
+| OPENAI_API_KEY | OpenAI API key | At least one provider key |
+| GROK_API_KEY | Grok API key | At least one provider key |
+| MANUS_API_KEY | Manus API key | At least one provider key |
 | FIRECRAWL_API_KEY | Firecrawl web scraping | No |
 | TAVILY_API_KEY | Tavily search | No |
 | LLM_PROVIDER | Preferred provider: auto | Yes (default: auto) |
-| MOCK_LLM | Force mock output | No (default: false) |
+| MOCK_LLM | Offline demo mode: canned output, labelled `generation_mode: mock`, never passes validation | No (default: false) |
 | BACKEND_HOST | Bind host | No (default: 0.0.0.0) |
 | BACKEND_PORT | Bind port | No (default: 8000) |
 | DEBUG | Debug mode | No (default: false) |
@@ -282,7 +283,7 @@ The frontend should be deployed separately on Vercel with NEXT_PUBLIC_API_URL po
 | GET | /api/agents/status | Get agent configurations and health |
 | GET | /api/agents/pipeline | Get pipeline structure and stages |
 | GET | /health | Health check endpoint |
-| WS | /ws/research/{id} | Live WebSocket updates for session progress |
+| WS | /ws/research/{id}?since={seq} | Resumable live updates (events carry `seq`; reconnect with the last seen value) |
 
 ---
 
@@ -299,7 +300,7 @@ The frontend should be deployed separately on Vercel with NEXT_PUBLIC_API_URL po
 9. **Writer Agent** — Drafts the paper sections in IEEE format
 10. **IEEE Formatter** — Applies IEEE transaction formatting rules and validates structure
 
-Each stage has verification gates — no claim is included without verified evidence, and no citation exists without a traceable source.
+Verification that is enforced in code today: references must resolve to retrieved sources, and the final reference list is rendered only from verified citations. Claim-level evidence checks rely on LLM critique and are not yet independently verified. The validation report lists every check it skipped (`checks_skipped`).
 
 ---
 

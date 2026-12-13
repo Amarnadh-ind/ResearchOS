@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from tests.conftest import expect_llm_unavailable
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config.models import AgentRole
@@ -91,15 +93,15 @@ async def test_full_failover_chain_all_models_to_mock(monkeypatch, capsys):
     setup_mock_client(monkeypatch, mock_post)
     await mgr.discover_google_models()
 
-    res = await mgr.generate(
-        prompt="Test failover",
-        role=AgentRole.PLANNER,
-        provider="auto",
+    await expect_llm_unavailable(
+        mgr.generate(
+            prompt="Test failover",
+            role=AgentRole.PLANNER,
+            provider="auto",
+        )
     )
 
     # Must fall back to mock and succeed
-    assert res is not None
-    assert len(res) > 0
 
     # Verify all discovered models were attempted
     assert any("gemini-2.5-flash" in url for url in called_urls)
@@ -111,7 +113,6 @@ async def test_full_failover_chain_all_models_to_mock(monkeypatch, capsys):
     stdout = captured.out
 
     assert "provider_failed=429" in stdout
-    assert "provider_success=true" in stdout
 
 
 @pytest.mark.asyncio

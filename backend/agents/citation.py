@@ -11,6 +11,7 @@ import structlog
 from agents.base import BaseAgent
 from config.models import AgentRole
 from schemas.agents import CitationEntry, CitationOutput
+from services.citation_verifier import verify_citations
 from services.llm import get_llm_client
 
 logger = structlog.get_logger()
@@ -119,28 +120,25 @@ Only include citations for sources that were actually accessed. DO NOT hallucina
                 system_prompt=CITATION_SYSTEM,
                 user_prompt=user_prompt,
             )
-            for c in result.get("citations", []):
-                # RULE-2: Reject citations without URLs
-                if not c.get("url"):
-                    continue
-                # RULE-3: Reject citations without titles
-                if not c.get("title"):
-                    continue
-
-                citations.append(
-                    CitationEntry(
-                        key=c.get("key", f"[{len(citations) + 1}]"),
-                        ieee_format=c.get("ieee_format", ""),
-                        authors=c.get("authors", ["Unknown"]),
-                        title=c["title"],
-                        publication=c.get("publication"),
-                        year=c.get("year"),
-                        doi=c.get("doi"),
-                        url=c["url"],
-                        verified=True,  # We verified via source data
-                    )
+            raw_citations = result.get("citations", []) or []
+            verified, rejected, key_remap = verify_citations(raw_citations, sources, documents)
+            if rejected:
+                logger.warning(
+                    "citations_rejected_not_in_sources",
+                    rejected=len(rejected),
+                    kept=len(verified),
+                    examples=[str(r.get("citation"))[:160] for r in rejected[:3]],
                 )
-            in_text_map = result.get("in_text_map", {})
+            # Metadata comes from the retrieved source record, not the model.
+            citations = [
+                CitationEntry(**{k: v for k, v in c.items() if k != "verification"})
+                for c in verified
+            ]
+            in_text_map = {
+                claim: key_remap.get(str(key), None)
+                for claim, key in (result.get("in_text_map", {}) or {}).items()
+            }
+            in_text_map = {c: k for c, k in in_text_map.items() if k}
         except Exception as e:
             logger.error("citation_agent_llm_error", error=str(e))
             raise RuntimeError(f"Citation LLM generation failed: {str(e)}") from e

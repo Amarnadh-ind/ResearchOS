@@ -40,6 +40,23 @@ def render(html_path: str, pdf_path: str) -> None:
         )
         page = context.new_page()
 
+        # Isolation: the paper may contain model- or user-supplied markup.
+        # Allow exactly one request (the HTML file being printed). Everything
+        # else (other file:// paths, http(s), cloud metadata endpoints) is
+        # aborted, so injected content cannot read local files or reach the
+        # network. KaTeX and fonts are inlined in the template.
+        page_url = f"file:///{html_path.replace(os.sep, '/')}"
+        allowed = {page_url, page_url.replace("file:////", "file:///")}
+
+        def _guard(route):
+            url = route.request.url
+            if url in allowed or url.startswith("data:font/") or url == "about:blank":
+                route.continue_()
+            else:
+                route.abort()
+
+        page.route("**/*", _guard)
+
         try:
             page.goto(
                 f"file:///{html_path.replace(os.sep, '/')}",
@@ -104,11 +121,12 @@ def count_pages(pdf_path: str) -> int:
             return 0
 
         import re
-        pages = re.findall(rb'/Type\s*/Page[^s]', data)
+
+        pages = re.findall(rb"/Type\s*/Page[^s]", data)
         if pages:
             return len(pages)
 
-        count_match = re.search(rb'/Count\s+(\d+)', data)
+        count_match = re.search(rb"/Count\s+(\d+)", data)
         if count_match:
             return int(count_match.group(1))
 
@@ -130,7 +148,9 @@ def render_and_count(html_path: str, pdf_path: str) -> dict:
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: python _pdf_worker.py <command> <args...>", file=sys.stderr)
-        print("Commands: render <html> <pdf>, count <pdf>, render_count <html> <pdf>", file=sys.stderr)
+        print(
+            "Commands: render <html> <pdf>, count <pdf>, render_count <html> <pdf>", file=sys.stderr
+        )
         sys.exit(1)
 
     command = sys.argv[1]
@@ -151,7 +171,9 @@ if __name__ == "__main__":
 
     elif command == "render_count":
         if len(sys.argv) != 4:
-            print("Usage: python _pdf_worker.py render_count <html_path> <pdf_path>", file=sys.stderr)
+            print(
+                "Usage: python _pdf_worker.py render_count <html_path> <pdf_path>", file=sys.stderr
+            )
             sys.exit(1)
         result = render_and_count(sys.argv[2], sys.argv[3])
         print(json.dumps({"status": "ok", "command": "render_count", **result}))

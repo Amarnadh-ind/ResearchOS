@@ -683,39 +683,10 @@ async def citation_node(state: ResearchState) -> dict:
         citation_error = str(e)
         logger.error("citation_agent_node_failed_triggering_fallback", error=citation_error)
 
-        # 5. Fallback to source URL citations
-        fallback_citations = []
-        source_urls = set()
-        for doc in documents:
-            url = doc.get("source_url") or doc.get("url")
-            if url:
-                source_urls.add(url)
-        for src in sources:
-            url = src.get("url") or src.get("source_url")
-            if url:
-                source_urls.add(url)
+        # 5. Fallback: one citation per retrieved source, metadata from the source record
+        from services.citation_verifier import citations_from_sources
 
-        for i, url in enumerate(sorted(list(source_urls))):
-            key = f"[{i + 1}]"
-            title = "Source Web Document"
-            for doc in documents:
-                if doc.get("source_url") == url or doc.get("url") == url:
-                    title = doc.get("title") or title
-                    break
-            for src in sources:
-                if src.get("url") == url or src.get("source_url") == url:
-                    title = src.get("title") or title
-                    break
-            fallback_citations.append(
-                {
-                    "key": key,
-                    "ieee_format": f'"{title}," [Online]. Available: {url}',
-                    "authors": ["ResearchOS Source"],
-                    "title": title,
-                    "url": url,
-                    "verified": True,
-                }
-            )
+        fallback_citations = citations_from_sources(sources, documents)
 
         fallback_in_text_map = {}
         for claim in verified_claims:
@@ -1010,6 +981,32 @@ async def ieee_formatter_node(state: ResearchState) -> dict:
 
     data = result["data"]
 
+    # ── Reference integrity gate ────────────────────────────
+    # The reference list is rendered only from citations that were verified
+    # against retrieved sources. Anything the formatter model wrote into
+    # "references" is discarded, so no agent can introduce a reference.
+    from services.citation_verifier import unresolved_markers
+
+    verified_citations = [c for c in state.get("citations", []) if c.get("verified")]
+    model_refs = data.get("references", []) or []
+    data["references"] = [c.get("ieee_format") or c.get("url") for c in verified_citations]
+    data["citations"] = verified_citations
+    dropped = max(0, len(model_refs) - len(data["references"]))
+    bad_markers = unresolved_markers(data.get("sections", []), len(data["references"]))
+    data["unresolved_citation_markers"] = bad_markers
+    if dropped or bad_markers:
+        logger.warning(
+            "reference_integrity_gate",
+            model_references=len(model_refs),
+            verified_references=len(data["references"]),
+            unresolved_markers=bad_markers[:20],
+        )
+    if hasattr(agent, "_build_markdown"):
+        try:
+            data["content_markdown"] = agent._build_markdown(data)
+        except Exception as e:  # keep the formatter's markdown if rebuild fails
+            logger.warning("markdown_rebuild_failed", error=str(e))
+
     # ── Auto Visual Generation (BUG #3 FIX) ────────────────────
     if visual_mode in ("Auto", "Auto Generate", "Mixed", "auto", "mixed", "auto_generate"):
         try:
@@ -1262,10 +1259,10 @@ async def page_validation_node(state: ResearchState) -> dict:
         topic_emb = await embed_query(topic)
         paper_emb = await embed_query(paper_text)
         similarity = cosine_similarity(topic_emb, paper_emb)
-        if settings.mock_llm:
-            similarity = max(similarity, 0.85)
     else:
-        similarity = 0.95
+        # Fast mode does not compute topic relevance. Report it as not checked
+        # rather than inventing a score.
+        similarity = None
 
     if is_fast:
         page_count = max(1, body_words // 650)
@@ -1318,30 +1315,61 @@ async def page_validation_node(state: ResearchState) -> dict:
         and len(paper_data.get("references", [])) >= 3
     )
 
-    validation_results = {
+    from services.citation_verifier import unresolved_markers
+    from services.llm_manager import mock_mode_enabled
+
+    n_refs = len(paper_data.get("references", []))
+    bad_markers = unresolved_markers(paper_data.get("sections", []), n_refs)
+    relevance_checked = similarity is not None
+    checks_skipped = []
+    if not relevance_checked:
+        checks_skipped.append("topic_relevance")
+    if is_fast:
+        checks_skipped.append("hallucination_detection")
+        checks_skipped.append("rendered_page_count")
+    generation_mode = "mock" if mock_mode_enabled() else "live"
+
+    checks = {
         "page_count_achieved": page_count >= target_pages,
+        "sources_met": n_refs >= min_sources,
+        "citation_coverage_passed": citation_coverage_passed,
+        "citation_markers_resolved": not bad_markers,
+        "ieee_formatting_passed": ieee_formatting_passed,
+    }
+    if relevance_checked:
+        checks["topic_relevance_passed"] = similarity >= 0.85
+
+    validation_results = {
+        "page_count_achieved": checks["page_count_achieved"],
+        "page_count_method": "estimated_from_word_count" if is_fast else "rendered_pdf",
         "actual_pages": page_count,
         "requested_pages": target_pages,
-        "topic_relevance_passed": similarity >= 0.85,
-        "relevance_score": round(similarity * 100, 1),
-        "sources_met": len(paper_data.get("references", [])) >= min_sources,
-        "actual_sources": len(paper_data.get("references", [])),
+        "topic_relevance_passed": checks.get("topic_relevance_passed"),
+        "relevance_score": round(similarity * 100, 1) if relevance_checked else None,
+        "relevance_checked": relevance_checked,
+        "sources_met": checks["sources_met"],
+        "actual_sources": n_refs,
         "min_sources": min_sources,
         "citation_coverage_passed": citation_coverage_passed,
         "cited_paragraphs": cited_paragraphs,
         "total_paragraphs": total_paragraphs,
+        "unresolved_citation_markers": bad_markers,
         "ieee_formatting_passed": ieee_formatting_passed,
-        "validation_passed": (
-            page_count >= target_pages
-            and similarity >= 0.85
-            and len(paper_data.get("references", [])) >= min_sources
-            and citation_coverage_passed
-            and ieee_formatting_passed
-        ),
+        "checks_skipped": checks_skipped,
+        # Only checks that actually ran count toward the verdict. A paper made
+        # by the mock generator can never pass.
+        "validation_passed": all(checks.values()) and generation_mode == "live",
+        "generation_mode": generation_mode,
         "word_ratio": round(word_ratio, 2),
         "body_words": body_words,
         "target_words": target_word_count,
     }
+    paper_data["generation_mode"] = generation_mode
+    if generation_mode == "mock":
+        paper_data["disclaimer"] = (
+            "MOCK OUTPUT: generated by the offline demo generator. Content, figures "
+            "and any references not linked to a retrieved source are synthetic."
+        )
 
     logger.info(
         "page_validation_completed",
@@ -1365,8 +1393,9 @@ async def page_validation_node(state: ResearchState) -> dict:
                     "target_words": target_word_count,
                     "target_pages": target_pages,
                     "actual_pages": page_count,
-                    "relevance_score": round(similarity * 100, 1),
+                    "relevance_score": validation_results["relevance_score"],
                     "validation_passed": validation_results["validation_passed"],
+                    "generation_mode": generation_mode,
                 },
             )
         ],

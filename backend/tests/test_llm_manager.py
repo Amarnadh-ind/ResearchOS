@@ -53,21 +53,21 @@ def test_llm_manager_chain_resolution(monkeypatch):
         assert planner_chain[1] == ("gemini", "gemini-2.5-flash-lite")
         assert planner_chain[2] == ("gemma", "gemma-4-31b-it")
         assert planner_chain[3] == ("gemma", "gemma-4-26b-a4b-it")
-        assert planner_chain[4] == ("mock", "mock-fallback")
+        assert ("mock", "mock-fallback") not in planner_chain  # no silent mock
 
         # 2. Preferred provider override for Gemini should only include Gemini models + mock-fallback
         gemini_chain = mgr._get_provider_chain(AgentRole.PLANNER, preferred_provider="gemini")
         assert gemini_chain[0] == ("gemini", "gemini-2.5-flash")
         assert gemini_chain[1] == ("gemini", "gemini-2.5-flash-lite")
-        assert gemini_chain[2] == ("mock", "mock-fallback")
-        assert len(gemini_chain) == 3
+        assert ("mock", "mock-fallback") not in gemini_chain
+        assert len(gemini_chain) == 2
 
         # 3. Preferred provider override for Gemma should only include Gemma models + mock-fallback
         gemma_chain = mgr._get_provider_chain(AgentRole.PLANNER, preferred_provider="gemma")
         assert gemma_chain[0] == ("gemma", "gemma-4-31b-it")
         assert gemma_chain[1] == ("gemma", "gemma-4-26b-a4b-it")
-        assert gemma_chain[2] == ("mock", "mock-fallback")
-        assert len(gemma_chain) == 3
+        assert ("mock", "mock-fallback") not in gemma_chain
+        assert len(gemma_chain) == 2
 
         # 4. Preferred provider override for Mock should only include Mock fallback
         mock_chain = mgr._get_provider_chain(AgentRole.PLANNER, preferred_provider="mock")

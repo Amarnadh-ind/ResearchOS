@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **No silent mock fallback.** When every LLM provider fails, the run now fails with
+  `LLMUnavailableError` instead of producing canned text with invented references and
+  statistics. Mock output requires `MOCK_LLM=true`, is labelled `generation_mode: mock`
+  and never passes validation.
+- **Citations resolve to retrieved sources.** The citation agent drops any citation whose
+  URL was not retrieved; title and metadata come from the source record. The IEEE formatter
+  can no longer introduce references. Unresolved in-text markers are reported.
+- **Validation report is honest.** Fast mode no longer reports a hard-coded 95% relevance
+  score; skipped checks are listed in `checks_skipped`.
+- **Diagnostics** no longer report `api_connected: true` / status 200 without a successful call.
+- **Security:** allowlist HTML sanitizer for preview/PDF (the previous blocklist let
+  `<iframe src="file://...">` and `<svg/onload>` through); the PDF renderer blocks all requests
+  except the page itself; a Gemini key is never sent to other providers; startup logs no
+  longer print the first 12 characters of API keys.
+- **WebSocket:** events carry `seq`, clients resume with `?since=`, status is sent only on change,
+  heartbeats keep idle connections open, unknown sessions close with 4404, and the client
+  retries indefinitely with jittered backoff and re-reads state over REST after reconnecting.
+- Docker image no longer runs `uvicorn --reload`.
+
 ## [1.0.0] - 2026-07-26
 
 ### Added

@@ -16,7 +16,7 @@ const STUCK_CHECK_INTERVAL_MS = 10_000;
 
 export function useResearch() {
   const store = useResearchStore();
-  const { messages, isConnected, reconnecting, manualReconnect } = useWebSocket(store.sessionId);
+  const { messages, isConnected, reconnecting, resyncCount, manualReconnect } = useWebSocket(store.sessionId);
   const processedRef = useRef(0);
   const [stuckDetected, setStuckDetected] = useState(false);
   const stuckTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -40,6 +40,29 @@ export function useResearch() {
       }
     }
   }, [store]);
+
+  // A different session starts a different message list.
+  useEffect(() => {
+    processedRef.current = 0;
+  }, [store.sessionId]);
+
+  // After a reconnect, re-read authoritative state over REST. A dropped socket
+  // never marks the research as failed; only the server's status can.
+  useEffect(() => {
+    if (resyncCount === 0 || !store.sessionId) return;
+    const sid = store.sessionId;
+    api.getSession(sid)
+      .then((session) => {
+        if (!session || store.sessionId !== sid) return;
+        if (session.status) store.setStatus(session.status as ResearchStatus);
+        if (session.validation) store.setValidation(session.validation as ValidationResults);
+        if (session.status === "completed") fetchPaper(sid);
+      })
+      .catch(() => {
+        // Backend may still be restarting; the socket will keep retrying.
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resyncCount]);
 
   // Process incoming WebSocket messages
   useEffect(() => {

@@ -187,19 +187,32 @@ async def system_diagnostics(session_id: str | None = None):
     tracker = get_quota_tracker()
     telemetry = tracker.get_telemetry()
 
+    from services.llm_manager import mock_mode_enabled
+
     active_model = "none"
     active_provider = "none"
     api_connected = False
+    last_status_code = None
+    connection_verified = False
 
+    # Report a model as connected only on positive evidence (a real call that
+    # succeeded). A model that was never called is "untested", not "connected".
     for model_id in LLMManager._routing_pool:
         record = tracker.get_model_record(model_id)
         diag = LLMManager._model_diagnostics.get(model_id)
-        diag_connected = diag.get("connected", True) if diag else True
-        if record and record.is_available and diag_connected:
+        if not (record and record.is_available):
+            continue
+        if diag and diag.get("connected"):
             active_model = model_id
             active_provider = record.provider
             api_connected = True
+            connection_verified = True
+            last_status_code = diag.get("last_status")
             break
+        if active_model == "none":
+            active_model = model_id
+            active_provider = record.provider
+            last_status_code = diag.get("last_status") if diag else None
 
     total_sources = 0
     citations_found = 0
@@ -222,9 +235,10 @@ async def system_diagnostics(session_id: str | None = None):
         "provider": active_provider,
         "model": active_model,
         "api_connected": api_connected,
-        "last_status_code": 200 if api_connected else 401,
-        "mock_mode": False,
-        "active_pipeline": "real",
+        "connection_verified": connection_verified,
+        "last_status_code": last_status_code,
+        "mock_mode": mock_mode_enabled(),
+        "active_pipeline": "mock" if mock_mode_enabled() else "real",
         "total_sources": total_sources,
         "citations_found": citations_found,
         "routing_pool": LLMManager._routing_pool,
