@@ -87,14 +87,16 @@ class Settings(BaseSettings):
 
     # ── FAST MODE ────────────────────────────────────────
     fast_mode: bool = True
-    fast_mode_max_sources: int = 3
-    fast_mode_max_claims: int = 5
+    fast_mode_max_sources: int = 8
+    fast_mode_max_claims: int = 20  # 5 starved the writer
     fast_mode_max_attempts: int = 1
     fast_mode_skip_humanizer: bool = False
-    fast_mode_skip_ieee_llm: bool = False
-    fast_mode_writer_max_tokens: int = 8192
+    fast_mode_skip_ieee_llm: bool = True  # deterministic layout; no full-paper LLM rewrite
+    fast_mode_writer_max_tokens: int = 16384
     fast_mode_reader_max_chars: int = 4000
-    fast_mode_provider_timeout: float = 10.0
+    fast_mode_provider_timeout: float = 60.0  # short calls (planner, critic, citation)
+    long_generation_timeout: float = 180.0  # writer, formatter, humanizer: whole sections
+    min_source_documents: int = 4
     fast_mode_firecrawl_timeout: int = 15000
 
     # ── Qdrant ───────────────────────────────────────────

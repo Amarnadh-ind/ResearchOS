@@ -68,7 +68,8 @@ async def test_gemini_api_call(monkeypatch):
     args, kwargs = mock_post.call_args
     url = args[0]
     assert "gemini-2.5-flash:generateContent" in url
-    assert "key=test-gemini-key" in url
+    assert "key=" not in url
+    assert kwargs["headers"]["x-goog-api-key"] == "test-gemini-key"
 
     req_body = kwargs["json"]
     assert req_body["contents"][0]["parts"][0]["text"] == "hello gemini"

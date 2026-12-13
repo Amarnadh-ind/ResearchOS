@@ -390,6 +390,32 @@ async def firecrawl_extract_node(state: ResearchState) -> dict:
         data = result["data"]
         pages = data.get("pages", [])
         if pages:
+            # Top up with search snippets (clearly marked) when too few pages
+            # could be extracted, so the writer is not starved of sources.
+            min_docs = settings.min_source_documents
+            if len(pages) < min_docs:
+                have = {p.get("url") for p in pages}
+                for sr in search_results:
+                    if len(pages) >= min_docs:
+                        break
+                    snippet = sr.get("snippet", "") or ""
+                    if sr.get("url") in have or len(snippet) <= 80:
+                        continue
+                    pages.append(
+                        {
+                            "url": sr.get("url", ""),
+                            "title": sr.get("title", ""),
+                            "content": f"# {sr.get('title', '')}\n\n{snippet}",
+                            "content_type": "snippet",
+                            "word_count": len(snippet.split()),
+                            "extraction_quality": 0.3,
+                            "publication_date": "",
+                            "author": "",
+                            "site_name": "",
+                            "description": snippet[:200],
+                        }
+                    )
+                    have.add(sr.get("url"))
             return {
                 "browsed_pages": pages,
                 "sources": pages,
@@ -1007,22 +1033,27 @@ async def ieee_formatter_node(state: ResearchState) -> dict:
         except Exception as e:  # keep the formatter's markdown if rebuild fails
             logger.warning("markdown_rebuild_failed", error=str(e))
 
-    # ── Auto Visual Generation (BUG #3 FIX) ────────────────────
-    if visual_mode in ("Auto", "Auto Generate", "Mixed", "auto", "mixed", "auto_generate"):
-        try:
-            from services.visual_generator import inject_visuals_into_paper
+    # ── Figures grounded in retrieved sources ──────────────────
+    # The old template charts plotted hard-coded numbers for every paper on a
+    # topic. Figures are now built only from numbers quoted in retrieved
+    # sources (verified in code), plus at most one labelled conceptual diagram.
+    from services.llm_manager import mock_mode_enabled
 
-            target_pages = state.get("pages", 12)
-            # Target ~1 figure per 2 pages, minimum 3
-            target_figures = max(3, target_pages // 2)
-            data = inject_visuals_into_paper(data, topic, target_figures)
-            logger.info(
-                "auto_visuals_injected",
-                visual_mode=visual_mode,
-                target_figures=target_figures,
+    if visual_mode.lower() not in ("none", "off", "no visuals") and not mock_mode_enabled():
+        try:
+            from services.evidence_figures import add_evidence_figures
+
+            data = await add_evidence_figures(
+                data, topic, state.get("browsed_pages", []), verified_citations
             )
+            logger.info("evidence_figures_added", figures=len(data.get("figures", [])))
         except Exception as e:
-            logger.warning("auto_visual_generation_failed", error=str(e))
+            logger.warning("evidence_figures_failed", error=str(e)[:200])
+    if hasattr(agent, "_build_markdown"):
+        try:
+            data["content_markdown"] = agent._build_markdown(data)
+        except Exception:
+            pass
 
     # ── Final word count validation ──────────────────────────
     word_stats = count_paper_words(data)

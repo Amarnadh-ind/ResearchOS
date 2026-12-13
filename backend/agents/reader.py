@@ -39,16 +39,19 @@ class ReaderAgent(BaseAgent):
     async def execute(self, input_data: dict, context: dict) -> dict:
         llm = get_llm_client()
         pages = input_data.get("pages", [])
-        documents = []
+        import asyncio
 
-        for page in pages:
+        sem = asyncio.Semaphore(3)  # parallel, but gentle on provider rate limits
+
+        async def _one(page: dict):
             content = page.get("content", "")
             if len(content) < 100:
-                continue
+                return None
+            async with sem:
+                return await self._process_page(llm, page, content)
 
-            doc = await self._process_page(llm, page, content)
-            if doc:
-                documents.append(doc)
+        results = await asyncio.gather(*(_one(p) for p in pages))
+        documents = [d for d in results if d]
 
         documents = self._deduplicate_documents(documents)
 

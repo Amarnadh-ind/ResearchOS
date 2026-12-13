@@ -4,6 +4,7 @@ Handles dynamic model discovery, quota-aware failover, cooldown management,
 and intelligent routing with guaranteed output via mock fallback.
 """
 
+import asyncio
 import time
 
 import httpx
@@ -83,8 +84,8 @@ class LLMManager:
 
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models?key={key}"
-                resp = await client.get(url)
+                url = "https://generativelanguage.googleapis.com/v1beta/models"
+                resp = await client.get(url, headers={"x-goog-api-key": key})
 
                 if resp.status_code == 200:
                     data = resp.json()
@@ -301,9 +302,10 @@ class LLMManager:
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 if provider in ("gemini", "gemma"):
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
                     resp = await client.post(
                         url,
+                        headers={"x-goog-api-key": key},
                         json={
                             "contents": [{"parts": [{"text": "ping"}]}],
                             "generationConfig": {"maxOutputTokens": 5},
@@ -443,7 +445,7 @@ class LLMManager:
                 candidates.append((record.provider, model_id))
 
         # Limit fallback chain to prevent cascading failures (max 5 real models + mock)
-        max_real_models = 5
+        max_real_models = 8
         if len(candidates) > max_real_models:
             candidates = candidates[:max_real_models]
 
@@ -514,16 +516,30 @@ class LLMManager:
             start_time = time.monotonic()
 
             try:
-                content, tokens_in, tokens_out, status = await self._call_provider_api(
-                    provider=prov,
-                    model=model,
-                    key=key,
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    json_mode=json_mode,
-                )
+                timeout_s = self._timeout_for(role)
+                for attempt in range(2):
+                    try:
+                        content, tokens_in, tokens_out, status = await self._call_provider_api(
+                            provider=prov,
+                            model=model,
+                            key=key,
+                            prompt=prompt,
+                            system_prompt=system_prompt,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                            json_mode=json_mode,
+                            timeout_s=timeout_s,
+                        )
+                        break
+                    except httpx.HTTPStatusError as transient:
+                        code = transient.response.status_code if transient.response else 0
+                        # Gemini returns 503 "model overloaded" in short bursts (429 means
+                        # quota is spent, so that fails over at once):
+                        # one quick retry on the same model before falling back.
+                        if attempt == 0 and code == 503:
+                            await asyncio.sleep(3)
+                            continue
+                        raise
                 if json_mode:
                     from services.llm import get_llm_client
 
@@ -579,6 +595,14 @@ class LLMManager:
             "Set MOCK_LLM=true only for offline demos."
         )
 
+    def _timeout_for(self, role) -> float:
+        """Long-form roles write whole sections and need minutes, not seconds."""
+        long_roles = {"writer", "ieee_formatter", "humanizer"}
+        value = getattr(role, "value", str(role))
+        if value in long_roles:
+            return float(self.settings.long_generation_timeout)
+        return float(self.settings.fast_mode_provider_timeout)
+
     def _api_key_for(self, provider: str) -> str:
         """Return the key that belongs to this provider only.
 
@@ -604,18 +628,21 @@ class LLMManager:
         temperature: float | None,
         max_tokens: int | None,
         json_mode: bool,
+        timeout_s: float | None = None,
     ) -> tuple[str, int, int, int]:
         """Performs raw network requests to LLM provider APIs."""
         from config.settings import get_settings
 
         _settings = get_settings()
-        _provider_timeout = _settings.fast_mode_provider_timeout if _settings.fast_mode else 20.0
+        _provider_timeout = timeout_s or _settings.fast_mode_provider_timeout
         async with httpx.AsyncClient(timeout=_provider_timeout) as client:
             temp = temperature if temperature is not None else 0.2
-            max_tok = max_tokens if max_tokens is not None else 2000
+            # 2000 tokens truncated JSON answers (citations, claims) mid-object.
+            max_tok = max_tokens if max_tokens is not None else 8192
 
             if provider in ("gemini", "gemma"):
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+                # Key goes in a header, not the URL, so it never lands in proxy or error logs.
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
                 payload = {
                     "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                     "generationConfig": {
@@ -628,7 +655,7 @@ class LLMManager:
                 if json_mode:
                     payload["generationConfig"]["responseMimeType"] = "application/json"
 
-                resp = await client.post(url, json=payload)
+                resp = await client.post(url, json=payload, headers={"x-goog-api-key": key})
                 if resp.status_code != 200:
                     raise httpx.HTTPStatusError(
                         f"{provider.upper()} API error {resp.status_code}: {resp.text[:300]}",

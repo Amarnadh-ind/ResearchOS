@@ -22,7 +22,7 @@ FALLBACK_USER_AGENT = (
 
 
 class FirecrawlService:
-    """Web content extraction via Firecrawl SDK with fallback mechanisms."""
+    """Web content extraction via the Firecrawl REST API, with a direct-fetch fallback."""
 
     def __init__(self):
         self.settings = get_settings()
@@ -142,12 +142,6 @@ class FirecrawlService:
             except Exception as e:
                 logger.warning("failed_writing_firecrawl_cache", error=str(e))
 
-    def _ensure_sdk_client(self):
-        if self._client is None:
-            from firecrawl import Firecrawl
-
-            self._client = Firecrawl(api_key=self._api_key, base_url=self._base_url)
-
     async def _ensure_http_client(self):
         if self._http_client is None:
             import httpx
@@ -232,7 +226,7 @@ class FirecrawlService:
         # 2. If there are uncached URLs, scrape them
         if uncached_urls:
             # If batching is available and we have >= 3 uncached URLs, batch scrape them
-            if self.available and len(uncached_urls) >= 3:
+            if self.available and uncached_urls:
                 import time
 
                 self.firecrawl_requests += 1
@@ -251,12 +245,13 @@ class FirecrawlService:
                         # Cache the successful page
                         await self.cache_page(p.url, p)
 
-                    # Any uncached URL that wasn't returned by batch scrape is considered failed/missing
-                    for url in uncached_urls:
-                        if url not in url_to_page:
-                            # Fallback sequentially
-                            p = await self.scrape(url, timeout)
-                            url_to_page[url] = p
+                    # URLs Firecrawl could not scrape: try the direct fetch fallback, concurrently
+                    missing = [u for u in uncached_urls if u not in url_to_page]
+                    fallback_pages = await asyncio.gather(
+                        *(self._scrape_via_httpx(u, timeout) for u in missing)
+                    )
+                    for u, p in zip(missing, fallback_pages):
+                        url_to_page[u] = p
 
                 except Exception as e:
                     latency_ms = int((time.monotonic() - start_time) * 1000)
@@ -291,110 +286,87 @@ class FirecrawlService:
             return page.content
         return None
 
-    async def _scrape_via_sdk(self, url: str, timeout: int) -> BrowsedPage:
-        """Scrape using the Firecrawl SDK."""
-        self._ensure_sdk_client()
-
-        def _do_scrape():
-            return self._client.scrape(
-                url,
-                params={
-                    "formats": ["markdown", "metadata"],
-                    "onlyMainContent": True,
-                    "timeout": timeout,
-                },
-            )
-
-        result = await asyncio.to_thread(_do_scrape)
-
-        if not result:
-            raise ValueError("Firecrawl SDK returned no result")
-
-        if isinstance(result, dict):
-            data = result
-        else:
-            data = result if hasattr(result, "get") else {}
-
-        markdown = data.get("markdown", "") or data.get("content", "")
+    def _page_from_firecrawl(self, data: dict, fallback_url: str) -> BrowsedPage:
+        """Map a Firecrawl scrape `data` object to a BrowsedPage."""
+        markdown = data.get("markdown", "") or data.get("content", "") or ""
         metadata = data.get("metadata", {}) or {}
-
-        title = metadata.get("title", "") or metadata.get("ogTitle", "") or url
-        description = metadata.get("description", "") or metadata.get("ogDescription", "")
-        publication_date = metadata.get("publishedDate") or metadata.get("date") or None
-        author = metadata.get("author") or metadata.get("byline") or None
-        site_name = metadata.get("sourceURL") or metadata.get("url") or url
-
+        page_url = metadata.get("sourceURL") or metadata.get("url") or fallback_url
+        title = metadata.get("title") or metadata.get("ogTitle") or page_url
+        if isinstance(title, list):
+            title = title[0] if title else page_url
+        description = metadata.get("description") or metadata.get("ogDescription") or ""
+        if isinstance(description, list):
+            description = description[0] if description else ""
+        publication_date = (
+            metadata.get("publishedTime")
+            or metadata.get("article:published_time")
+            or metadata.get("publishedDate")
+            or metadata.get("date")
+            or ""
+        )
+        author = metadata.get("author") or metadata.get("byline") or ""
+        site_name = metadata.get("ogSiteName") or metadata.get("siteName") or ""
         word_count = len(markdown.split())
-        quality = self._compute_quality(markdown, metadata)
-
-        logger.info("firecrawl_sdk_scrape_success", url=url, words=word_count, quality=quality)
-
         return BrowsedPage(
-            url=url,
-            title=title or url,
+            url=fallback_url,  # keep the URL we asked for, so citations match search results
+            title=str(title)[:300],
             content=markdown,
             content_type="markdown",
             word_count=word_count,
-            extraction_quality=quality,
-            publication_date=publication_date or "",
-            author=author or "",
-            site_name=site_name or "",
-            description=description or "",
+            extraction_quality=self._compute_quality(markdown, metadata),
+            publication_date=str(publication_date or ""),
+            author=str(author or ""),
+            site_name=str(site_name or ""),
+            description=str(description or "")[:500],
         )
 
+    async def _scrape_via_sdk(self, url: str, timeout: int) -> BrowsedPage:
+        """Scrape one URL with the Firecrawl REST API (POST {base}/scrape).
+
+        Uses httpx directly: the `firecrawl` SDK was never a dependency, so the
+        old SDK path raised ImportError on every call and Firecrawl was silently
+        skipped in production.
+        """
+        await self._ensure_http_client()
+        payload = {
+            "url": url,
+            "formats": ["markdown"],
+            "onlyMainContent": True,
+            "timeout": int(timeout),
+        }
+        resp = await self._http_client.post(
+            f"{self._base_url.rstrip('/')}/scrape",
+            json=payload,
+            timeout=timeout / 1000 + 15,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Firecrawl HTTP {resp.status_code}: {resp.text[:200]}")
+        body = resp.json()
+        if body.get("success") is False:
+            raise RuntimeError(f"Firecrawl error: {str(body.get('error'))[:200]}")
+        data = body.get("data") or {}
+        page = self._page_from_firecrawl(data, url)
+        if page.word_count < 30:
+            raise RuntimeError(f"Firecrawl returned too little content ({page.word_count} words)")
+        logger.info("firecrawl_scrape_success", url=url, words=page.word_count)
+        return page
+
     async def _batch_scrape_via_sdk(self, urls: list[str], timeout: int) -> list[BrowsedPage]:
-        """Scrape multiple URLs using the Firecrawl SDK batch endpoint."""
-        self._ensure_sdk_client()
+        """Scrape several URLs concurrently (at most 4 in flight) via the REST API."""
+        sem = asyncio.Semaphore(4)
 
-        def _do_batch_scrape():
-            return self._client.batch_scrape_urls(
-                urls,
-                params={
-                    "formats": ["markdown", "metadata"],
-                    "onlyMainContent": True,
-                    "timeout": timeout,
-                },
-            )
+        async def one(u: str):
+            async with sem:
+                try:
+                    return await self._scrape_via_sdk(u, timeout)
+                except Exception as e:
+                    logger.warning("firecrawl_scrape_failed", url=u, error=str(e)[:200])
+                    return None
 
-        results_data = await asyncio.to_thread(_do_batch_scrape)
-
-        results = []
-        for item in (
-            results_data if isinstance(results_data, list) else results_data.get("data", [])
-        ):
-            if isinstance(item, dict):
-                data = item
-            else:
-                data = item if hasattr(item, "get") else {}
-
-            markdown = data.get("markdown", "") or data.get("content", "")
-            metadata = data.get("metadata", {}) or {}
-            page_url = metadata.get("sourceURL", "") or data.get("url", "")
-            title = metadata.get("title", "") or metadata.get("ogTitle", "") or page_url
-            description = metadata.get("description", "") or metadata.get("ogDescription", "")
-            publication_date = metadata.get("publishedDate") or metadata.get("date") or None
-            author = metadata.get("author") or metadata.get("byline") or None
-            site_name = metadata.get("sourceURL") or metadata.get("url") or page_url
-            word_count = len(markdown.split())
-            quality = self._compute_quality(markdown, metadata)
-
-            results.append(
-                BrowsedPage(
-                    url=page_url,
-                    title=title or page_url,
-                    content=markdown,
-                    content_type="markdown",
-                    word_count=word_count,
-                    extraction_quality=quality,
-                    publication_date=publication_date or "",
-                    author=author or "",
-                    site_name=site_name or "",
-                    description=description or "",
-                )
-            )
-
-        logger.info("firecrawl_sdk_batch_success", requested=len(urls), received=len(results))
-        return results
+        results = await asyncio.gather(*(one(u) for u in urls))
+        pages = [p for p in results if p is not None]
+        logger.info("firecrawl_batch_success", requested=len(urls), received=len(pages))
+        return pages
 
     async def _scrape_via_httpx(self, url: str, timeout: int) -> BrowsedPage:
         """Fallback scraper using raw httpx + BeautifulSoup."""
@@ -529,17 +501,15 @@ class FirecrawlService:
         return min(1.0, score)
 
     async def _health_check(self) -> bool:
-        """Check if Firecrawl API is reachable via SDK health endpoint."""
+        """True when the API key is accepted (a cheap authenticated request)."""
         if not self.available:
             return False
         try:
-            self._ensure_sdk_client()
-
-            def _do_health():
-                return self._client._request("GET", f"{self._base_url}/health")
-
-            await asyncio.to_thread(_do_health)
-            return True
+            await self._ensure_http_client()
+            resp = await self._http_client.get(
+                f"{self._base_url.rstrip('/')}/team/credit-usage", timeout=10.0
+            )
+            return resp.status_code == 200
         except Exception:
             return False
 

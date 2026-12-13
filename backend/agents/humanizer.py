@@ -52,7 +52,13 @@ class HumanizerAgent(BaseAgent):
         if sections_to_humanize:
             import asyncio
 
-            tasks = [self._humanize_section_text(text) for _, text in sections_to_humanize]
+            sem = asyncio.Semaphore(3)  # avoid bursting provider rate limits
+
+            async def _limited(text: str) -> str:
+                async with sem:
+                    return await self._humanize_section_text(text)
+
+            tasks = [_limited(text) for _, text in sections_to_humanize]
             results = await asyncio.gather(*tasks)
 
             for (key, _), humanized in zip(sections_to_humanize, results):
@@ -74,7 +80,29 @@ class HumanizerAgent(BaseAgent):
         return paper
 
     async def _humanize_section_text(self, text: str) -> str:
-        """Humanize an entire section in a single LLM call."""
+        """Rewrite a section for style while keeping its facts fixed.
+
+        Figure HTML is held out of the rewrite, and the rewrite is rejected
+        (original kept) if it changes the set of citation markers or adds any
+        number that was not in the original text.
+        """
+        import re
+
+        if not text.strip():
+            return text
+        figures = re.findall(r'<div class="figure-container">.*?</div>\s*</div>', text, flags=re.S)
+        prose = text
+        for i, fig in enumerate(figures):
+            prose = prose.replace(fig, f"[[FIGURE_{i}]]")
+        rewritten = await self._humanize_prose(prose)
+        if not _facts_preserved(prose, rewritten):
+            rewritten = prose
+        for i, fig in enumerate(figures):
+            token = f"[[FIGURE_{i}]]"
+            rewritten = rewritten.replace(token, fig) if token in rewritten else rewritten + "\n\n" + fig
+        return rewritten
+
+    async def _humanize_prose(self, text: str) -> str:
         if not text.strip():
             return text
 
@@ -97,3 +125,19 @@ class HumanizerAgent(BaseAgent):
         except Exception:
             pass
         return text
+
+
+def _facts_preserved(original: str, rewritten: str) -> bool:
+    """Same citation markers, and no number that the original did not contain."""
+    import re
+
+    def markers(t: str) -> set[str]:
+        return set(re.findall(r"\[\d+(?:\s*[,\u2013-]\s*\d+)*\]", t))
+
+    def numbers(t: str) -> set[str]:
+        t = re.sub(r"\[\d+(?:\s*[,\u2013-]\s*\d+)*\]|\[\[FIGURE_\d+\]\]", " ", t)
+        return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
+
+    if markers(original) != markers(rewritten):
+        return False
+    return numbers(rewritten) <= numbers(original)

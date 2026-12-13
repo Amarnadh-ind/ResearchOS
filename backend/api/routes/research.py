@@ -33,7 +33,7 @@ async def _run_research_pipeline(session_id: str, request: ResearchRequest):
     session_mem = get_session_memory()
     metadata = get_metadata_store()
     pipeline_start = time.monotonic()
-    MAX_DURATION_SECONDS = 600  # 10 minutes
+    MAX_DURATION_SECONDS = 900  # 15 minutes
 
     from config.settings import active_session_id_var, active_topic_var
     from services.mock_llm import extract_topic

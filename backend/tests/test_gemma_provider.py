@@ -38,9 +38,11 @@ async def test_gemma_provider_success(monkeypatch):
 
     # Mock HTTP client to succeed on Gemma
     called_urls = []
+    called_headers = []
 
     async def mock_post(url, json, *args, **kwargs):
         called_urls.append(url)
+        called_headers.append(kwargs.get("headers") or {})
         resp_data = {
             "candidates": [{"content": {"parts": [{"text": "Gemma model response text"}]}}],
             "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 200},
@@ -63,7 +65,9 @@ async def test_gemma_provider_success(monkeypatch):
     assert res == "Gemma model response text"
     assert len(called_urls) == 1
     assert "gemma-4-31b-it" in called_urls[0]
-    assert "key=test-gemma-key" in called_urls[0]
+    # The key travels in a header, never in the URL (URLs end up in logs)
+    assert "key=" not in called_urls[0]
+    assert called_headers[0].get("x-goog-api-key") == "test-gemma-key"
 
     # Verify diagnostics updated
     diag = LLMManager._model_diagnostics.get("gemma-4-31b-it", {})

@@ -38,9 +38,11 @@ async def test_gemini_provider_success(monkeypatch):
 
     # Mock HTTP client to succeed on Gemini
     called_urls = []
+    called_headers = []
 
     async def mock_post(url, json, *args, **kwargs):
         called_urls.append(url)
+        called_headers.append(kwargs.get("headers") or {})
         resp_data = {
             "candidates": [{"content": {"parts": [{"text": "Gemini model response text"}]}}],
             "usageMetadata": {"promptTokenCount": 150, "candidatesTokenCount": 250},
@@ -63,7 +65,9 @@ async def test_gemini_provider_success(monkeypatch):
     assert res == "Gemini model response text"
     assert len(called_urls) == 1
     assert "gemini-2.5-flash" in called_urls[0]
-    assert "key=test-gemini-key" in called_urls[0]
+    # The key travels in a header, never in the URL (URLs end up in logs)
+    assert "key=" not in called_urls[0]
+    assert called_headers[0].get("x-goog-api-key") == "test-gemini-key"
 
     # Verify diagnostics updated
     diag = LLMManager._model_diagnostics.get("gemini-2.5-flash", {})

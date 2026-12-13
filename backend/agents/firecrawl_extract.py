@@ -34,8 +34,11 @@ class FirecrawlExtractAgent(BaseAgent):
         search_results = unique_results
 
         # Get URLs to browse, ranked by combined relevance+quality
+        # Try up to twice as many candidates as we need: some sites block
+        # scrapers or return paywalls, and the best `max_pages` are kept.
+        candidates = search_results[: max(max_pages * 2, max_pages + 4)]
         scored = []
-        for r in search_results[:max_pages]:
+        for r in candidates:
             score = r.get("relevance_score", 0.5) * 0.5 + r.get("source_quality", 0.5) * 0.5
             scored.append((score, r["url"]))
         scored.sort(key=lambda x: x[0], reverse=True)
@@ -53,8 +56,9 @@ class FirecrawlExtractAgent(BaseAgent):
         # Deduplicate by content hash
         valid_pages = doc_store.deduplicate_pages(valid_pages)
 
-        # Sort by extraction quality descending
+        # Sort by extraction quality descending and keep the best max_pages
         valid_pages.sort(key=lambda p: p.extraction_quality, reverse=True)
+        valid_pages = valid_pages[:max_pages]
 
         failed = [p.url for p in pages if p.word_count <= 50 or p.content_type == "error"]
 
