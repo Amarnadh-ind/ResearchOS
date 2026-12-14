@@ -13,6 +13,8 @@ import { Check, Loader2, Clock, Minus } from "lucide-react";
 interface StageProgressProps {
   agents: PipelineAgent[];
   runtime?: number | null;
+  /** Overall run status from the server; "completed" finishes every stage. */
+  pipelineStatus?: string | null;
 }
 
 function formatRuntime(ms: number | null): string {
@@ -25,13 +27,16 @@ function formatRuntime(ms: number | null): string {
   return `${minutes}m ${remainingSec}s`;
 }
 
-export function StageProgress({ agents, runtime }: StageProgressProps) {
+export function StageProgress({ agents, runtime, pipelineStatus }: StageProgressProps) {
+  const runFinished = pipelineStatus === "completed";
   const stages = useMemo(() => {
-    return PIPELINE_STAGES.map((stage) => ({
-      ...stage,
-      status: getStageStatus(stage, agents),
-    }));
-  }, [agents]);
+    return PIPELINE_STAGES.map((stage) => {
+      const status = getStageStatus(stage, agents);
+      // The server says the run is complete, so no stage can still be running,
+      // even if an agent never sent its own "completed" event.
+      return { ...stage, status: runFinished && status !== "error" ? "completed" : status };
+    });
+  }, [agents, runFinished]);
 
   const currentIndex = useMemo(() => getCurrentStageIndex(agents), [agents]);
 

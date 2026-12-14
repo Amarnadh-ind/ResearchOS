@@ -476,7 +476,7 @@ async def _fetch_paper_from_metadata(metadata, session_id: str) -> dict | None:
 
 @router.get("/{session_id}/preview")
 async def get_paper_preview(
-    session_id: str, layout: str = "2 Column", font: str = "Times New Roman"
+    session_id: str, layout: str = "2 Column", font: str = "Times New Roman", print: int = 0
 ):
     """Return the IEEE-typeset paper as rendered HTML for instant iframe preview.
 
@@ -556,6 +556,15 @@ async def get_paper_preview(
         katex_auto_inline=KATEX_AUTO_INLINE,
     )
 
+    if print:
+        # "Save as PDF" through the reader's own browser: full layout, figures
+        # and fonts, with no Chromium needed on the (512 MB) server.
+        full_html = full_html.replace(
+            "</body>",
+            "<script>window.addEventListener('load',function(){setTimeout(function(){"
+            "window.print();},400);});</script></body>",
+            1,
+        )
     return Response(content=full_html, media_type="text/html")
 
 

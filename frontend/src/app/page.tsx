@@ -189,7 +189,7 @@ export default function HomePage() {
                   </button>
                 </div>
               </div>
-              <StageProgress agents={research.agents} runtime={runtime} />
+              <StageProgress agents={research.agents} runtime={runtime} pipelineStatus={research.status} />
 
               {research.stuckDetected && (
                 <div className="p-3 mx-3 mb-3 rounded-lg bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/20">
@@ -252,7 +252,7 @@ export default function HomePage() {
                         )}
                       </div>
                     </div>
-                    <StageProgress agents={research.agents} runtime={runtime} />
+                    <StageProgress agents={research.agents} runtime={runtime} pipelineStatus={research.status} />
                     {research.stuckDetected && (
                       <div className="p-3 mx-3 mb-3 rounded-lg bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/20">
                         <div className="flex items-center gap-2 mb-1">

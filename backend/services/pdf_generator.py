@@ -6,6 +6,7 @@ Retries with exponential backoff via tenacity.
 """
 
 import asyncio
+import html
 import os
 import re
 import subprocess
@@ -769,6 +770,34 @@ def _build_sections_html(sections: list[dict], content_md: str = "") -> str:
     return "<p>No content available.</p>"
 
 
+_UNICODE_FONTS = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+)
+_LATIN1_REPLACEMENTS = {
+    "\u2014": "-", "\u2013": "-", "\u2500": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'",
+    "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u2022": "*", "\u2264": "<=",
+    "\u2265": ">=", "\u2192": "->", "\u20b9": "Rs.", "\u00a0": " ", "\u2009": " ",
+}
+
+
+def _fpdf_font_setup():
+    """Use a Unicode TTF when installed; otherwise make text latin-1 safe.
+
+    The core "Times" font only covers latin-1, so one em dash or box-drawing
+    character used to abort the whole PDF.
+    """
+    if all(os.path.exists(p) for p in _UNICODE_FONTS):
+        return "DejaVu", (lambda t: t)
+
+    def to_latin1(text: str) -> str:
+        for a, b in _LATIN1_REPLACEMENTS.items():
+            text = text.replace(a, b)
+        return text.encode("latin-1", "replace").decode("latin-1")
+
+    return "Times", to_latin1
+
+
 class PDFGenerator:
     # Path to the standalone Playwright worker script
     _WORKER_SCRIPT = os.path.join(os.path.dirname(__file__), "_pdf_worker.py")
@@ -788,6 +817,8 @@ class PDFGenerator:
             return False, "playwright package not installed"
         except Exception as e:
             return False, f"Playwright error: {e}"
+
+    _chromium_unusable = False
 
     @staticmethod
     @retry(
@@ -852,11 +883,16 @@ class PDFGenerator:
 
             loop = asyncio.get_event_loop()
 
+            family, clean = _fpdf_font_setup()
+
             def _build():
                 pdf = FPDF()
                 pdf.set_auto_page_break(auto=True, margin=20)
+                if family != "Times":
+                    pdf.add_font(family, "", _UNICODE_FONTS[0])
+                    pdf.add_font(family, "B", _UNICODE_FONTS[1])
                 pdf.add_page()
-                pdf.set_font("Times", size=10)
+                pdf.set_font(family, size=10)
 
                 sections = re.split(
                     r'<h2[^>]*class="section-heading"[^>]*>(.*?)</h2>',
@@ -867,26 +903,27 @@ class PDFGenerator:
                     r'<h1[^>]*class="paper-title"[^>]*>(.*?)</h1>', html_content
                 )
                 if title_match:
-                    pdf.set_font("Times", "B", 14)
-                    pdf.multi_cell(0, 8, re.sub(r"<[^>]+>", "", title_match.group(1)).strip())
+                    pdf.set_font(family, "B", 14)
+                    pdf.multi_cell(0, 8, clean(html.unescape(re.sub(r"<[^>]+>", "", title_match.group(1)).strip())))
                     pdf.ln(4)
-                    pdf.set_font("Times", size=10)
+                    pdf.set_font(family, size=10)
 
                 for i, section in enumerate(sections):
+                    section = re.sub(r"<(svg|script|style)\b.*?</\1>", " ", section, flags=re.S | re.I)
                     section_text = re.sub(r"<[^>]+>", " ", section)
                     section_text = re.sub(r"\s+", " ", section_text).strip()
                     if not section_text:
                         continue
                     if i % 2 == 1:
-                        pdf.set_font("Times", "B", 11)
-                        pdf.multi_cell(0, 6, section_text)
+                        pdf.set_font(family, "B", 11)
+                        pdf.multi_cell(0, 6, clean(html.unescape(section_text)))
                         pdf.ln(2)
-                        pdf.set_font("Times", size=10)
+                        pdf.set_font(family, size=10)
                     else:
                         for para in re.split(r"\s{2,}", section_text):
                             para = para.strip()[:2000]
                             if para:
-                                pdf.multi_cell(0, 5, para)
+                                pdf.multi_cell(0, 5, clean(html.unescape(para)))
                                 pdf.ln(1)
 
                 pdf.output(pdf_path)
@@ -902,14 +939,19 @@ class PDFGenerator:
     async def render_to_pdf(html_path: str, pdf_path: str) -> None:
         """Try primary renderer, then fallback chain."""
         errors = []
-        # Attempt 1: Playwright (primary, with retry)
-        try:
-            await PDFGenerator._render_pdf_subprocess(html_path, pdf_path)
-            if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
-                return
-        except Exception as e:
-            errors.append(("playwright", str(e)))
-            logger.warning("playwright_render_failed_trying_fallback", error=str(e))
+        # Attempt 1: Playwright (primary, with retry). If Chromium cannot even
+        # launch on this host, stop trying it for the life of the process
+        # instead of paying ~10 s of retries on every download.
+        if not PDFGenerator._chromium_unusable:
+            try:
+                await PDFGenerator._render_pdf_subprocess(html_path, pdf_path)
+                if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+                    return
+            except Exception as e:
+                if "Failed to launch Chromium" in str(e) or "Chromium/browser error" in str(e):
+                    PDFGenerator._chromium_unusable = True
+                errors.append(("playwright", str(e)[:300]))
+                logger.warning("playwright_render_failed_trying_fallback", error=str(e)[:300])
 
         # Attempt 2: fpdf2 (last-resort text-only fallback)
         if _HAS_FPDF2:

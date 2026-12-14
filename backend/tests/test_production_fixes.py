@@ -228,3 +228,29 @@ def test_untitled_pdf_title_falls_back_to_better_title():
     documents = [{"source_url": "https://iima.ac.in/x.pdf", "title": "Indian Railways: Restructuring Study"}]
     verified, _, _ = verify_citations([{"url": "https://iima.ac.in/x.pdf"}], sources, documents)
     assert verified[0]["title"] == "Indian Railways: Restructuring Study"
+
+
+@pytest.mark.asyncio
+async def test_fpdf_fallback_survives_unicode_without_ttf(monkeypatch, tmp_path):
+    """The live failure: one box-drawing character aborted the whole PDF."""
+    from services import pdf_generator as pg
+
+    monkeypatch.setattr(pg, "_UNICODE_FONTS", ("/nonexistent/a.ttf", "/nonexistent/b.ttf"))
+    html_path, pdf_path = tmp_path / "p.html", tmp_path / "p.pdf"
+    html_path.write_text(
+        '<h1 class="paper-title">EV — cycle ─ ≥ 61% ₹</h1>'
+        '<h2 class="section-heading">I. INTRO</h2><p>Dash — box ─ “q” ह</p>'
+        "<svg><text>99</text></svg>",
+        encoding="utf-8",
+    )
+    await pg.PDFGenerator._render_pdf_fallback(str(html_path), str(pdf_path))
+    assert pdf_path.stat().st_size > 500
+
+
+def test_print_view_triggers_browser_print():
+    import inspect
+
+    from api.routes import research
+
+    src = inspect.getsource(research.get_paper_preview)
+    assert "window.print()" in src and "print: int = 0" in src

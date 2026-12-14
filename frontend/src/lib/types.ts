@@ -143,7 +143,7 @@ export const PIPELINE_STAGES: PipelineStage[] = [
   { key: "searching", label: "Searching", icon: "🔍", agents: ["planner", "search", "firecrawl_extract"] },
   { key: "reading", label: "Reading", icon: "📖", agents: ["reader", "claim_extractor"], parallel: true },
   { key: "writing", label: "Writing", icon: "✍️", agents: ["critic", "novelty", "writer"] },
-  { key: "citing", label: "Citing", icon: "📝", agents: ["citation"] },
+  { key: "citing", label: "Citing", icon: "📝", agents: ["citation", "citation_novelty"] },
   { key: "formatting", label: "Formatting", icon: "📄", agents: ["ieee_formatter"] },
   { key: "humanizing", label: "Humanizing", icon: "🧠", agents: ["humanizer"] },
   { key: "exporting", label: "Exporting", icon: "📦", agents: ["page_validator"] },
@@ -164,8 +164,10 @@ export function getStageStatus(
   const someDone = stageAgents.some(a => a.status === "completed");
   
   if (stage.parallel) {
-    if (hasRunning || someDone) return "active";
+    // Check "all done" first: previously any finished part returned "active",
+    // so a finished parallel stage (Reading) spun forever.
     if (allDone) return "completed";
+    if (hasRunning || someDone) return "active";
     return "pending";
   }
   

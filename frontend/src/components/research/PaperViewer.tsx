@@ -97,12 +97,14 @@ export function PaperViewer({ markdown, title, paper, isStreaming, sessionId }: 
           )}
           {paper && sessionId && (
             <a
-              href={`${API_URL}/api/research/${sessionId}/pdf`}
+              href={`${API_URL}/api/research/${sessionId}/preview?print=1`}
               target="_blank"
               rel="noopener noreferrer"
+              title="Save as PDF (opens the print dialog; choose 'Save as PDF')"
               className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] transition-colors"
             >
               <ExternalLink className="w-3 h-3" />
+              <span className="hidden sm:inline">save pdf</span>
             </a>
           )}
         </div>
