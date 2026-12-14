@@ -16,7 +16,8 @@ const STUCK_CHECK_INTERVAL_MS = 10_000;
 
 export function useResearch() {
   const store = useResearchStore();
-  const { messages, isConnected, reconnecting, resyncCount, manualReconnect } = useWebSocket(store.sessionId);
+  const { messages, isConnected, reconnecting, resyncCount, closeReason, manualReconnect } =
+    useWebSocket(store.sessionId);
   const processedRef = useRef(0);
   const [stuckDetected, setStuckDetected] = useState(false);
   const stuckTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -231,15 +232,42 @@ export function useResearch() {
     }
   }, [store, fetchPaper]);
 
-  // Restore session on mount
+  // Wake the backend as soon as the page opens. On Render's free plan it
+  // sleeps after 15 idle minutes and needs ~1 minute to start, which then
+  // overlaps with the user typing instead of after they press Start.
   useEffect(() => {
+    const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => {});
+  }, []);
+
+  // Restore session on mount, exactly once. (Previously the store update
+  // re-ran this effect, whose cleanup cancelled the scheduled restore, so a
+  // session the backend had forgotten showed "running" forever.)
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
     const savedSessionId = localStorage.getItem("researchos_session_id");
     if (savedSessionId && !store.sessionId) {
-      store.setSessionId(savedSessionId);
-      const timer = setTimeout(() => restoreSession(savedSessionId), 0);
-      return () => clearTimeout(timer);
+      // Deferred out of the effect body; not cancelled by a re-render.
+      queueMicrotask(() => {
+        store.setSessionId(savedSessionId);
+        void restoreSession(savedSessionId);
+      });
     }
   }, [restoreSession, store]);
+
+  // The backend closes the stream with "session_not_found" when it no longer
+  // knows the session (e.g. it restarted): go back to the start screen.
+  useEffect(() => {
+    if (closeReason === "session_not_found") {
+      queueMicrotask(() => {
+        localStorage.removeItem("researchos_session_id");
+        store.reset();
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closeReason]);
 
   const startResearch = useCallback(
     async (prompt: string, depth: string, maxSources: number, pages?: number, layout?: string, font?: string, visualMode?: string) => {
