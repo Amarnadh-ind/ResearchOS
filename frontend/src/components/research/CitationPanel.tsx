@@ -1,62 +1,76 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { BookOpen, ExternalLink, CheckCircle, XCircle } from "lucide-react";
+import { Check, CircleAlert } from "lucide-react";
 import type { Citation } from "@/lib/types";
 
 interface CitationPanelProps {
   citations: Citation[];
 }
 
+function domainOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
 export function CitationPanel({ citations }: CitationPanelProps) {
   if (citations.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-32 text-[var(--color-text-muted)] text-sm gap-2 p-4">
-        <BookOpen className="w-8 h-8 opacity-30" />
-        <span>Citations generated after writing</span>
+      <div className="flex h-full items-center justify-center px-6">
+        <div className="max-w-sm text-center">
+          <p className="font-serif text-[20px] text-[var(--color-text-primary)]">No references yet.</p>
+          <p className="mt-2 text-[14px] text-[var(--color-text-muted)]">
+            References are built after the draft, and only from pages the run actually fetched.
+          </p>
+        </div>
       </div>
     );
   }
 
+  const verified = citations.filter((c) => c.verified).length;
+
   return (
-    <div className="p-4 overflow-y-auto h-full">
-      <div className="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">
-        Citations ({citations.length})
-      </div>
-      <div className="flex flex-col gap-2">
-        {citations.map((c, i) => (
-          <motion.div
-            key={c.key}
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.03 }}
-            className="p-3 rounded-lg bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]"
-          >
-            <div className="flex items-start gap-2">
-              <span className="text-xs font-mono font-bold text-[var(--color-accent)] shrink-0">{c.key}</span>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{c.ieee_format}</p>
-                <div className="flex items-center gap-2 mt-2">
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-[76ch] px-5 py-8 sm:px-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--color-text-primary)] pb-2">
+          <h2 className="font-serif text-[22px] text-[var(--color-text-primary)]">References</h2>
+          <span className="text-[13px] text-[var(--color-text-muted)]">
+            {verified} of {citations.length} matched to a fetched page
+          </span>
+        </div>
+
+        <ol className="mt-4">
+          {citations.map((c) => (
+            <li key={c.key} className="grid grid-cols-[3rem_1fr] gap-x-2 border-b border-[var(--color-border)] py-4">
+              <span className="pt-[2px] font-mono text-[13px] text-[var(--color-mark)] tabular">
+                {c.key.startsWith("[") ? c.key : `[${c.key}]`}
+              </span>
+              <div className="min-w-0">
+                <p className="font-serif text-[16px] leading-[1.55] text-[var(--color-text-primary)] break-words">{c.ieee_format.replace(/^\[\d+\]\s*/, "")}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
                   {c.verified ? (
-                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-success)]">
-                      <CheckCircle className="w-3 h-3" /> Verified
+                    <span className="inline-flex items-center gap-1 text-[var(--color-success)]">
+                      <Check className="h-3.5 w-3.5" aria-hidden />
+                      Matched to a fetched page
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1 text-[10px] text-[var(--color-warning)]">
-                      <XCircle className="w-3 h-3" /> Unverified
+                    <span className="inline-flex items-center gap-1 text-[var(--color-warning)]">
+                      <CircleAlert className="h-3.5 w-3.5" aria-hidden />
+                      Not matched
                     </span>
                   )}
                   {c.url && (
-                    <a href={c.url} target="_blank" rel="noopener noreferrer"
-                      className="flex items-center gap-1 text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]">
-                      <ExternalLink className="w-3 h-3" /> Source
+                    <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-link font-mono text-[12px]">
+                      {domainOf(c.url)}
                     </a>
                   )}
                 </div>
               </div>
-            </div>
-          </motion.div>
-        ))}
+            </li>
+          ))}
+        </ol>
       </div>
     </div>
   );

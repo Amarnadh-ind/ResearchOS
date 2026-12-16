@@ -2,36 +2,36 @@
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const API_TIMEOUT = 30000; // 30 seconds
+// A sleeping free-tier backend takes about a minute to answer its first request.
+const WAKE_TIMEOUT = 100000;
 
-async function fetcher<T>(path: string, options?: RequestInit): Promise<T> {
+export class ApiTimeoutError extends Error {}
+
+async function fetcher<T>(path: string, options?: RequestInit, timeoutMs: number = API_TIMEOUT): Promise<T> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT);
-  
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
-    console.log("[DEBUG] FETCH START", { path, method: options?.method || "GET", url: `${API_URL}${path}` });
     const res = await fetch(`${API_URL}${path}`, {
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
       ...options,
     });
-    
-    console.log("[DEBUG] FETCH RESPONSE", { path, status: res.status, ok: res.ok });
-    
+
     if (!res.ok) {
-      const error = await res.text();
-      console.error("[DEBUG] FETCH ERROR RESPONSE", { path, status: res.status, error });
-      throw new Error(`API Error: ${res.status} - ${error}`);
+      const body = await res.text();
+      let detail = body;
+      try {
+        detail = JSON.parse(body).detail ?? body;
+      } catch {}
+      throw new Error(`${res.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`);
     }
-    
-    const data = await res.json();
-    console.log("[DEBUG] FETCH SUCCESS", { path, data });
-    return data;
+
+    return (await res.json()) as T;
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      console.error("[DEBUG] FETCH TIMEOUT", { path });
-      throw new Error(`API Timeout: ${path} after ${API_TIMEOUT}ms`);
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new ApiTimeoutError(`No answer from the server after ${Math.round(timeoutMs / 1000)}s`);
     }
-    console.error("[DEBUG] FETCH EXCEPTION", { path, error });
     throw error;
   } finally {
     clearTimeout(timeoutId);
@@ -43,7 +43,7 @@ export const api = {
     fetcher<{ session_id: string; status: string; message: string }>("/api/research", {
       method: "POST",
       body: JSON.stringify({ ...data, output_format: "ieee" }),
-    }),
+    }, WAKE_TIMEOUT),
 
   getSession: (sessionId: string) =>
     fetcher<Record<string, unknown>>(`/api/research/${sessionId}`),

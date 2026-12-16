@@ -1,30 +1,49 @@
-import type { Metadata } from "next";
-import { Playfair_Display, Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
+// Fonts are self-hosted (SIL Open Font License) so builds never depend on
+// reaching Google Fonts.
+const newsreader = localFont({
+  src: [
+    { path: "./fonts/newsreader-latin-opsz-normal.woff2", weight: "200 800", style: "normal" },
+    { path: "./fonts/newsreader-latin-opsz-italic.woff2", weight: "200 800", style: "italic" },
+  ],
   display: "swap",
-  variable: "--font-playfair",
+  variable: "--font-newsreader",
+  fallback: ["Georgia", "Times New Roman", "serif"],
 });
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
+const plexSans = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-latin-600-normal.woff2", weight: "600", style: "normal" },
+  ],
   display: "swap",
-  variable: "--font-space-grotesk",
+  variable: "--font-plex-sans",
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-latin-500-normal.woff2", weight: "500", style: "normal" },
+  ],
   display: "swap",
-  variable: "--font-jetbrains-mono",
+  variable: "--font-plex-mono",
+  fallback: ["ui-monospace", "SF Mono", "monospace"],
 });
 
 export const metadata: Metadata = {
-  title: "ResearchOS — Autonomous Research Laboratory",
+  title: "ResearchOS — research papers from a single prompt",
   description:
-    "AI-powered autonomous multi-agent research system. Submit prompts, get IEEE-grade research papers with verified citations.",
-  keywords: ["research", "AI", "autonomous", "multi-agent", "academic", "papers", "IEEE"],
+    "Type a topic. ResearchOS searches the web, reads the pages it finds and writes an IEEE-style paper whose references all point to pages it actually read.",
+  keywords: ["research paper", "IEEE", "citations", "literature review", "Firecrawl"],
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f4f1e9",
 };
 
 export default function RootLayout({
@@ -33,8 +52,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${playfair.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
-      <body className="antialiased" suppressHydrationWarning>{children}</body>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${newsreader.variable} ${plexSans.variable} ${plexMono.variable}`}
+    >
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

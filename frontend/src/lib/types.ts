@@ -84,19 +84,20 @@ export interface Source {
   relevance_score: number;
 }
 
-export const AGENT_CONFIG: Record<string, { label: string; color: string; icon: string }> = {
-  planner: { label: "Planner", color: "var(--color-agent-planner)", icon: "🧠" },
-  search: { label: "Search", color: "var(--color-agent-search)", icon: "🔍" },
-  firecrawl_extract: { label: "Firecrawl Extract", color: "var(--color-agent-browser)", icon: "🌐" },
-  reader: { label: "Reader", color: "var(--color-agent-reader)", icon: "📖" },
-  claim_extractor: { label: "Claims", color: "var(--color-agent-claims)", icon: "⚡" },
-  critic: { label: "Critic", color: "var(--color-agent-critic)", icon: "🔬" },
-  novelty: { label: "Novelty", color: "var(--color-agent-novelty)", icon: "✨" },
-  citation: { label: "Citation", color: "var(--color-agent-citation)", icon: "📝" },
-  writer: { label: "Writer", color: "var(--color-agent-writer)", icon: "✍️" },
-  ieee_formatter: { label: "IEEE", color: "var(--color-agent-ieee)", icon: "📄" },
-  humanizer: { label: "Humanizer", color: "var(--color-agent-humanizer)", icon: "🎭" },
-  page_validator: { label: "Validator", color: "var(--color-agent-validator)", icon: "🛡️" },
+export const AGENT_CONFIG: Record<string, { label: string; color: string }> = {
+  planner: { label: "Planner", color: "var(--color-agent-planner)" },
+  search: { label: "Search", color: "var(--color-agent-search)" },
+  firecrawl_extract: { label: "Page fetch", color: "var(--color-agent-browser)" },
+  reader: { label: "Reader", color: "var(--color-agent-reader)" },
+  claim_extractor: { label: "Claims", color: "var(--color-agent-claims)" },
+  critic: { label: "Critic", color: "var(--color-agent-critic)" },
+  novelty: { label: "Novelty", color: "var(--color-agent-novelty)" },
+  citation: { label: "Citations", color: "var(--color-agent-citation)" },
+  citation_novelty: { label: "Citations", color: "var(--color-agent-citation)" },
+  writer: { label: "Writer", color: "var(--color-agent-writer)" },
+  ieee_formatter: { label: "IEEE layout", color: "var(--color-agent-ieee)" },
+  humanizer: { label: "Copy edit", color: "var(--color-agent-humanizer)" },
+  page_validator: { label: "Checks", color: "var(--color-agent-validator)" },
 };
 
 export const PIPELINE_ORDER = [
@@ -134,19 +135,20 @@ export const STATUS_TO_AGENT: Record<string, string> = {
 export interface PipelineStage {
   key: string;
   label: string;
-  icon: string;
+  /** One plain sentence shown while the stage runs. */
+  detail: string;
   agents: string[];
   parallel?: boolean;
 }
 
 export const PIPELINE_STAGES: PipelineStage[] = [
-  { key: "searching", label: "Searching", icon: "🔍", agents: ["planner", "search", "firecrawl_extract"] },
-  { key: "reading", label: "Reading", icon: "📖", agents: ["reader", "claim_extractor"], parallel: true },
-  { key: "writing", label: "Writing", icon: "✍️", agents: ["critic", "novelty", "writer"] },
-  { key: "citing", label: "Citing", icon: "📝", agents: ["citation", "citation_novelty"] },
-  { key: "formatting", label: "Formatting", icon: "📄", agents: ["ieee_formatter"] },
-  { key: "humanizing", label: "Humanizing", icon: "🧠", agents: ["humanizer"] },
-  { key: "exporting", label: "Exporting", icon: "📦", agents: ["page_validator"] },
+  { key: "searching", label: "Search", detail: "Planning queries and fetching pages", agents: ["planner", "search", "firecrawl_extract"] },
+  { key: "reading", label: "Read", detail: "Pulling claims out of each source", agents: ["reader", "claim_extractor"], parallel: true },
+  { key: "writing", label: "Draft", detail: "Writing sections from the claims", agents: ["critic", "novelty", "writer"] },
+  { key: "citing", label: "Cite", detail: "Matching each reference to a page it read", agents: ["citation", "citation_novelty"] },
+  { key: "formatting", label: "Typeset", detail: "Laying the paper out in IEEE style", agents: ["ieee_formatter"] },
+  { key: "humanizing", label: "Copy edit", detail: "Tightening the prose, facts untouched", agents: ["humanizer"] },
+  { key: "exporting", label: "Check", detail: "Final checks on length and references", agents: ["page_validator"] },
 ];
 
 export function getStageStatus(

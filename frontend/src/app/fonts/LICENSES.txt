@@ -1,0 +1,4 @@
+Self-hosted web fonts, latin subset, from the Fontsource packages.
+
+- Newsreader (Production Type) - SIL Open Font License 1.1
+- IBM Plex Sans and IBM Plex Mono (IBM) - SIL Open Font License 1.1

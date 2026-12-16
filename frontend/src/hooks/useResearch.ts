@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useResearchStore, ValidationResults } from "@/stores/research-store";
 import { useWebSocket } from "@/hooks/useWebSocket";
-import { api } from "@/lib/api";
+import { api, ApiTimeoutError } from "@/lib/api";
 import type { AgentEvent, ResearchStatus, Paper, Citation, Source } from "@/lib/types";
 
 interface StatusPayload {
@@ -22,6 +22,7 @@ export function useResearch() {
   const [stuckDetected, setStuckDetected] = useState(false);
   const stuckTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [loading, setLoading] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const fetchPaper = useCallback(async (sessionId: string) => {
     try {
@@ -34,11 +35,8 @@ export function useResearch() {
         }
         store.setActivePanel("paper");
       }
-    } catch (error) {
-      // Paper might not be ready yet - log for debugging
-      if (process.env.NODE_ENV === 'development') {
-        console.log('Paper not ready yet:', error);
-      }
+    } catch {
+      // The paper isn't ready yet; the next status update will try again.
     }
   }, [store]);
 
@@ -271,15 +269,14 @@ export function useResearch() {
 
   const startResearch = useCallback(
     async (prompt: string, depth: string, maxSources: number, pages?: number, layout?: string, font?: string, visualMode?: string) => {
-      console.log("[DEBUG] START_RESEARCH_CALLED in useResearch", { prompt, depth, maxSources, pages, layout, font, visualMode });
       setLoading(true);
+      setStartError(null);
       store.reset();
       store.setPrompt(prompt);
       if (layout) store.setLayout(layout as "1 Column" | "2 Column" | "Multi Column");
       if (font) store.setFont(font);
 
       try {
-        console.log("[DEBUG] API_REQUEST_SENT to /api/research");
         const res = await api.startResearch({
           prompt,
           depth,
@@ -289,14 +286,16 @@ export function useResearch() {
           font: font || "Times New Roman",
           visual_mode: visualMode || "Mixed",
         });
-        console.log("[DEBUG] API_RESPONSE_RECEIVED", res);
         store.setSessionId(res.session_id);
         localStorage.setItem("researchos_session_id", res.session_id);
         store.setStatus("pending");
         processedRef.current = 0;
       } catch (err) {
-        console.error("[DEBUG] API_ERROR", err);
-        store.setStatus("failed");
+        setStartError(
+          err instanceof TypeError || err instanceof ApiTimeoutError
+            ? "Couldn't reach the research server. If the site has been idle it may still be waking up, so give it a minute and try again."
+            : `The server turned the request down (${err instanceof Error ? err.message : String(err)}).`
+        );
       } finally {
         setLoading(false);
       }
@@ -316,6 +315,7 @@ export function useResearch() {
     status: store.status,
     isRunning: store.isRunning,
     error: store.error,
+    startError,
     agents: store.agents,
     events: store.events,
     currentAgent: store.currentAgent,

@@ -7,14 +7,27 @@ from agents.base import BaseAgent
 from config.models import AgentRole
 from services.llm import get_llm_client
 
-HUMANIZER_SYSTEM = """You are an academic writing optimizer and paraphrasing specialist.
-Your task is to rewrite the given academic paper section to:
-1. Ensure the tone is natural, professional, and completely free of AI-generated signatures (avoid clichés, robotic transition words, and repetitive sentence structures like 'Furthermore', 'Moreover', 'In conclusion', 'It is crucial to note', 'Indeed', 'Testament to', 'As shown in').
-2. Aggressively paraphrase the text so that it has ZERO resemblance to any source material, ensuring a plagiarism score strictly under 4%.
-3. Absolutely preserve all LaTeX mathematical equations (e.g. $$equation$$ or $equation$) and inline citations (e.g. [1], [2], etc.) exactly as they are. Do not alter, delete, or renumber them.
-4. Keep the exact meaning, technical details, claims, and data points intact, but express them in a fresh, sophisticated academic style.
-5. Do NOT summarize. The output must be of comparable length to the input.
-6. Return only the rewritten text, with no preamble, introduction, or conversational filler."""
+HUMANIZER_SYSTEM = """You are the copy editor for an academic paper. Edit the section you are given so it reads like a careful human researcher wrote it.
+
+Keep, exactly:
+- Every number, unit, date, name and quoted figure.
+- Every inline citation marker such as [1] or [2-4], attached to the same claim. Do not add, drop or renumber any.
+- LaTeX such as $x$ or $$y$$, and any [[FIGURE_n]] placeholder, character for character.
+- The claims, their scope and their hedging. "May" stays "may"; "most" does not become "all".
+- Roughly the same length. Do not summarise.
+
+Fix these habits of machine-written prose:
+- Throat-clearing and signposting: "It is important to note", "It is worth mentioning", "In today's world", "In conclusion", "Overall", "This section explores".
+- Filler connectives at the start of sentences: "Furthermore", "Moreover", "Additionally", "Indeed", "Notably". Use them only where the logic needs them.
+- Inflated words: "pivotal", "crucial", "paramount", "landscape", "realm", "tapestry", "testament to", "underscores", "showcases", "delve", "leverage", "robust", "seamless", "transformative", "cutting-edge", "game-changer".
+- Empty "-ing" tails that add significance without evidence ("..., highlighting the importance of X").
+- "Not just X but Y" and other staged contrasts; groups of three where two items are real.
+- Vague attributions such as "experts say" or "studies show" with no citation next to them. Keep the claim but tie it to the cited source, or state it plainly.
+- Runs of sentences that all have the same length and shape. Vary them the way an expert writer would.
+
+Prefer the concrete subject and an active verb: "the Eastern corridor carried 1.2 Mt" rather than "a significant volume of freight was transported". Write in your own words rather than lifting long phrases from the sources.
+
+Return only the edited text. No preamble, notes or quotation marks around it."""
 
 
 class HumanizerAgent(BaseAgent):
@@ -108,8 +121,8 @@ class HumanizerAgent(BaseAgent):
 
         llm = get_llm_client()
         user_prompt = (
-            "Rewrite and humanize the following academic section to sound natural "
-            "and original while preserving all technical meaning, citations, and equations:\n\n"
+            "Copy-edit this section of the paper. Keep every fact, number and citation "
+            "marker exactly as it is:\n\n"
             f"{text}"
         )
         try:

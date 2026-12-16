@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Interface redesign
+- New "paper and ink" design: warm paper background, Newsreader for reading text, IBM Plex Sans and Mono for controls and numbers, navy for actions and a red-pencil colour for live state. Fonts are self-hosted, so builds no longer fetch from Google Fonts.
+- Landing page explains what the tool does, how a paper gets made and what it can't do, shows whether the backend is awake, and offers example topics.
+- Paper tab opens on the typeset IEEE preview, with a plain-text reading view and a "Save as PDF" button. The plain view shows figure captions instead of raw SVG markup.
+- Progress rail, references list, sources, activity and log views restyled; all text is 11px or larger; emoji icons removed.
+- Starting a run against a sleeping backend waits up to 100 s and shows a clear message on failure instead of silently returning to the start page.
+- Fixed: the model-health badge called `localhost:8000` in production; the Diagnostics tab read provider data from the wrong key.
+- Removed unused 3D background components, the fabricated demo run, and eight unused dependencies.
+- Writer and copy-edit prompts now ask for plain, specific prose instead of targeting plagiarism and AI-detection scores.
+
 ### Fixed
 
 - **No silent mock fallback.** When every LLM provider fails, the run now fails with

@@ -2,13 +2,9 @@
 
 import { useMemo } from "react";
 import { motion } from "framer-motion";
-import {
-  PIPELINE_STAGES,
-  getStageStatus,
-  getCurrentStageIndex,
-} from "@/lib/types";
+import { PIPELINE_STAGES, getStageStatus } from "@/lib/types";
 import type { PipelineAgent } from "@/lib/types";
-import { Check, Loader2, Clock, Minus } from "lucide-react";
+import { Check, X } from "lucide-react";
 
 interface StageProgressProps {
   agents: PipelineAgent[];
@@ -17,14 +13,12 @@ interface StageProgressProps {
   pipelineStatus?: string | null;
 }
 
-function formatRuntime(ms: number | null): string {
-  if (ms === null) return "\u2014";
-  if (ms < 1000) return `${ms}ms`;
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSec = seconds % 60;
-  return `${minutes}m ${remainingSec}s`;
+export function formatClock(ms: number | null): string {
+  if (ms === null) return "0:00";
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 export function StageProgress({ agents, runtime, pipelineStatus }: StageProgressProps) {
@@ -38,115 +32,86 @@ export function StageProgress({ agents, runtime, pipelineStatus }: StageProgress
     });
   }, [agents, runFinished]);
 
-  const currentIndex = useMemo(() => getCurrentStageIndex(agents), [agents]);
-
-  const completedCount = stages.filter((s) => s.status === "completed").length;
-  const activeCount = stages.filter((s) => s.status === "active").length;
-  const progressPercent = Math.round((completedCount / stages.length) * 100);
+  const doneCount = stages.filter((s) => s.status === "completed").length;
+  const progress = doneCount / stages.length;
 
   return (
-    <div className="p-4">
-      {/* Runtime + Progress */}
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">
-          Progress
-        </h3>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono font-medium text-[var(--color-accent)]">
-            {progressPercent}%
-          </span>
-          <div className="flex items-center gap-1">
-            <Clock className="w-3 h-3 text-[var(--color-text-muted)]" />
-            <span className="text-xs font-mono text-[var(--color-text-secondary)]">
-              {formatRuntime(runtime ?? null)}
-            </span>
-          </div>
-        </div>
+    <div className="px-5 pt-5 pb-4">
+      <div className="flex items-baseline justify-between">
+        <span className="eyebrow">Elapsed</span>
+        <span className="text-[12px] text-[var(--color-text-muted)] tabular">
+          {doneCount} of {stages.length} done
+        </span>
+      </div>
+      <div className="mt-1 font-serif text-[34px] leading-none text-[var(--color-text-primary)] [font-variant-numeric:tabular-nums_lining-nums]">
+        {formatClock(runtime ?? null)}
       </div>
 
-      {/* Animated progress bar */}
-      <div className="w-full h-1.5 bg-[var(--color-bg-tertiary)] rounded-full mb-4 overflow-hidden">
+      <div
+        className="mt-4 h-[3px] w-full bg-[var(--color-bg-tertiary)]"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={stages.length}
+        aria-valuenow={doneCount}
+        aria-label="Pipeline progress"
+      >
         <motion.div
-          className="h-full rounded-full"
-          style={{
-            background: activeCount > 0
-              ? "linear-gradient(90deg, var(--color-success), var(--color-accent))"
-              : "linear-gradient(90deg, var(--color-success), var(--color-success))",
-          }}
-          initial={{ width: 0 }}
-          animate={{ width: `${progressPercent}%` }}
-          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+          className="h-full bg-[var(--color-text-primary)]"
+          initial={false}
+          animate={{ width: `${progress * 100}%` }}
+          transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}
         />
       </div>
 
-      {/* Stage progress bar */}
-      <div className="stage-progress mb-4">
-        {stages.map((stage) => (
-          <div
-            key={stage.key}
-            className={`stage-segment ${
-              stage.status === "completed"
-                ? "completed"
-                : stage.status === "active"
-                ? "active"
-                : ""
-            }`}
-          />
-        ))}
-      </div>
-
-      {/* Stage list */}
-      <div className="flex flex-col gap-0.5">
+      <ol className="mt-5 relative">
         {stages.map((stage, idx) => {
           const isActive = stage.status === "active";
           const isDone = stage.status === "completed";
           const hasError = stage.status === "error";
-          const isFuture = stage.status === "pending" && idx > currentIndex;
-          const isSkipped = idx >= stages.length - 2 && !isDone && !isActive;
+          const isLast = idx === stages.length - 1;
 
           return (
-            <motion.div
-              key={stage.key}
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: idx * 0.03, duration: 0.2 }}
-              className={`flex items-center gap-2.5 py-1.5 px-2 rounded-md transition-colors duration-150 ${
-                isActive
-                  ? "bg-[var(--color-accent)]/8"
-                  : hasError
-                  ? "bg-[var(--color-error)]/5"
-                  : isDone
-                  ? "bg-[var(--color-success)]/3"
-                  : isFuture
-                  ? "opacity-40"
-                  : isSkipped
-                  ? "opacity-30"
-                  : "hover:bg-[var(--color-bg-hover)]"
-              }`}
-            >
-              {/* Status icon */}
-              {isDone ? (
-                <Check className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" />
-              ) : isActive ? (
-                <Loader2 className="w-3.5 h-3.5 text-[var(--color-accent)] animate-spin shrink-0" />
-              ) : hasError ? (
-                <span className="w-3.5 h-3.5 flex items-center justify-center text-[var(--color-error)] text-xs shrink-0">
-                  \u2715
-                </span>
-              ) : isSkipped ? (
-                <Minus className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
-              ) : (
-                <Clock className="w-3.5 h-3.5 text-[var(--color-text-muted)] opacity-30 shrink-0" />
+            <li key={stage.key} className="relative flex gap-3 pb-3 last:pb-0">
+              {/* Connecting rule between markers */}
+              {!isLast && (
+                <span
+                  aria-hidden
+                  className={`absolute left-[11px] top-6 bottom-0 w-px ${
+                    isDone ? "bg-[var(--color-text-primary)]/40" : "bg-[var(--color-border)]"
+                  }`}
+                />
               )}
 
-              {/* Label */}
-              <div className="flex-1 flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px]">{stage.icon}</span>
-                <span
-                  className={`text-[11px] font-medium ${
-                    isDone
-                      ? "text-[var(--color-success)]"
-                      : isActive
+              <span
+                aria-hidden
+                className={`relative z-[1] mt-[1px] flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full border font-mono text-[11px] tabular transition-colors ${
+                  isDone
+                    ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-bg-card)]"
+                    : hasError
+                    ? "border-[var(--color-error)] bg-[var(--color-bg-card)] text-[var(--color-error)]"
+                    : isActive
+                    ? "border-[var(--color-mark)] bg-[var(--color-bg-card)] text-[var(--color-mark)]"
+                    : "border-[var(--color-border-active)] bg-[var(--color-bg-primary)] text-[var(--color-text-muted)]"
+                }`}
+              >
+                {isDone ? (
+                  <Check className="h-3 w-3" strokeWidth={2.5} />
+                ) : hasError ? (
+                  <X className="h-3 w-3" strokeWidth={2.5} />
+                ) : (
+                  idx + 1
+                )}
+                {isActive && (
+                  <span className="absolute inset-[-4px] rounded-full border border-[var(--color-mark)]/30 animate-ping [animation-duration:2s]" />
+                )}
+              </span>
+
+              <div className="min-w-0 pt-[2px]">
+                <div
+                  className={`text-[14px] leading-tight ${
+                    isActive
+                      ? "font-medium text-[var(--color-text-primary)]"
+                      : isDone
                       ? "text-[var(--color-text-primary)]"
                       : hasError
                       ? "text-[var(--color-error)]"
@@ -154,43 +119,41 @@ export function StageProgress({ agents, runtime, pipelineStatus }: StageProgress
                   }`}
                 >
                   {stage.label}
-                </span>
-              </div>
-
-              {/* Active pulse */}
-              {isActive && (
-                <div className="flex items-center gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] animate-pulse" />
+                  <span className="sr-only">
+                    {isDone ? " (done)" : isActive ? " (in progress)" : hasError ? " (failed)" : " (waiting)"}
+                  </span>
                 </div>
-              )}
-            </motion.div>
+                {(isActive || hasError) && (
+                  <motion.p
+                    initial={{ opacity: 0, y: -2 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={`mt-1 font-serif italic text-[14px] leading-snug ${
+                      hasError ? "text-[var(--color-error)]" : "text-[var(--color-text-secondary)]"
+                    }`}
+                  >
+                    {hasError ? "This step failed. See the Activity tab for the error." : `${stage.detail}…`}
+                  </motion.p>
+                )}
+              </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
     </div>
   );
 }
 
 export function StageProgressSkeleton() {
   return (
-    <div className="p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="skeleton skeleton-text w-16" />
-        <div className="skeleton skeleton-text w-20" />
-      </div>
-      <div className="w-full h-1.5 bg-[var(--color-bg-tertiary)] rounded-full mb-4">
-        <div className="skeleton h-full rounded-full w-1/3" />
-      </div>
-      <div className="stage-progress mb-4">
+    <div className="px-5 pt-5 pb-4 space-y-4">
+      <div className="skeleton skeleton-text w-16" />
+      <div className="skeleton h-7 w-20" />
+      <div className="skeleton h-[3px] w-full" />
+      <div className="space-y-3">
         {Array.from({ length: 7 }).map((_, i) => (
-          <div key={i} className="stage-segment" />
-        ))}
-      </div>
-      <div className="flex flex-col gap-1">
-        {Array.from({ length: 7 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-2.5 py-1.5 px-2">
-            <div className="skeleton skeleton-circle w-3.5 h-3.5" />
-            <div className="skeleton skeleton-text w-20" />
+          <div key={i} className="flex items-center gap-3">
+            <div className="skeleton skeleton-circle h-[23px] w-[23px]" />
+            <div className="skeleton skeleton-text w-24" />
           </div>
         ))}
       </div>

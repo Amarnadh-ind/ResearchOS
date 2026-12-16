@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import { motion } from "framer-motion";
-import { Network } from "lucide-react";
 import type { AgentEvent } from "@/lib/types";
 import { AGENT_CONFIG } from "@/lib/types";
 
@@ -93,9 +92,9 @@ export function ClaimGraph({ events }: ClaimGraphProps) {
 
   if (events.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-[var(--color-text-muted)] text-sm gap-2">
-        <Network className="w-8 h-8 opacity-30" />
-        <span>Graph builds as agents complete</span>
+      <div className="flex flex-col items-center justify-center h-full text-[var(--color-text-muted)] text-[14px] gap-2">
+        <p className="font-serif text-[20px] text-[var(--color-text-primary)]">Nothing to draw yet.</p>
+        <p className="text-[14px]">Each finished step adds a node here, with the count of what it produced.</p>
       </div>
     );
   }
@@ -116,10 +115,10 @@ export function ClaimGraph({ events }: ClaimGraphProps) {
               y1={fromNode.y}
               x2={toNode.x}
               y2={toNode.y}
-              stroke="var(--color-border)"
+              stroke="var(--color-border-active)"
               strokeWidth="1"
               initial={{ pathLength: 0, opacity: 0 }}
-              animate={{ pathLength: 1, opacity: 0.5 }}
+              animate={{ pathLength: 1, opacity: 1 }}
               transition={{ duration: 0.5, delay: i * 0.1 }}
             />
           );
@@ -147,7 +146,7 @@ export function ClaimGraph({ events }: ClaimGraphProps) {
                 y={node.y - 28}
                 textAnchor="middle"
                 fill={node.color}
-                fontSize="9"
+                fontSize="11"
                 fontFamily="var(--font-sans)"
                 fontWeight={500}
               >
@@ -159,14 +158,17 @@ export function ClaimGraph({ events }: ClaimGraphProps) {
                 x={node.x}
                 y={node.y + 4}
                 textAnchor="middle"
-                fontSize="12"
+                fill={node.color}
+                fontSize="11"
+                fontFamily="var(--font-serif)"
+                fontWeight={600}
               >
-                {AGENT_CONFIG[node.id]?.icon || "⚙️"}
+                {node.label.slice(0, 2)}
               </text>
             )}
             {node.id === "research" && (
-              <text x={node.x} y={node.y + 5} textAnchor="middle" fontSize="14">
-                🧬
+              <text x={node.x} y={node.y + 4} textAnchor="middle" fontSize="10" fontFamily="var(--font-sans)" fill="var(--color-text-primary)" fontWeight={600}>
+                TOPIC
               </text>
             )}
             {node.type === "claim" && (
@@ -175,7 +177,7 @@ export function ClaimGraph({ events }: ClaimGraphProps) {
                 y={node.y + 4}
                 textAnchor="middle"
                 fill="var(--color-text-primary)"
-                fontSize="8"
+                fontSize="10"
                 fontFamily="var(--font-mono)"
               >
                 {node.label}

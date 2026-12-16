@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Copy, Check, ExternalLink, FileText, Eye } from "lucide-react";
+import { Download, Copy, Check, Printer } from "lucide-react";
 import type { Paper } from "@/lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -12,17 +12,24 @@ interface PaperViewerProps {
   paper?: Paper | null;
   isStreaming?: boolean;
   sessionId?: string | null;
+  isComplete?: boolean;
 }
 
-export function PaperViewer({ markdown, title, paper, isStreaming, sessionId }: PaperViewerProps) {
+type View = "typeset" | "text";
+
+export function PaperViewer({ markdown, title, paper, isStreaming, sessionId, isComplete }: PaperViewerProps) {
   const [copied, setCopied] = useState(false);
-  const [showPdf, setShowPdf] = useState(false);
+  const canTypeset = Boolean(paper && sessionId && isComplete);
+  const [chosenView, setChosenView] = useState<View | null>(null);
+  const view: View = chosenView ?? (canTypeset ? "typeset" : "text");
 
   const content = useMemo(() => {
     if (markdown && markdown.trim()) return markdown;
     if (paper) return buildPaperMarkdown(paper);
     return "";
   }, [markdown, paper]);
+
+  const fileBase = (paper?.title || title).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80) || "paper";
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(content);
@@ -35,16 +42,20 @@ export function PaperViewer({ markdown, title, paper, isStreaming, sessionId }: 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${title.replace(/[^a-z0-9]/gi, "_").toLowerCase()}.md`;
+    a.download = `${fileBase}.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   if (!content && !isStreaming) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 text-[var(--color-text-muted)]">
-        <FileText className="w-10 h-10 opacity-20" />
-        <span className="text-[11px]">No paper content yet</span>
+      <div className="flex h-full items-center justify-center px-6">
+        <div className="max-w-sm text-center">
+          <p className="font-serif text-[20px] text-[var(--color-text-primary)]">Nothing written yet.</p>
+          <p className="mt-2 text-[14px] text-[var(--color-text-muted)]">
+            The draft shows up here once the sources have been read, usually three or four minutes in.
+          </p>
+        </div>
       </div>
     );
   }
@@ -54,96 +65,96 @@ export function PaperViewer({ markdown, title, paper, isStreaming, sessionId }: 
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full flex-col">
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-3 sm:px-4 py-2 border-b border-[var(--color-border)]">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-medium text-[var(--color-text-muted)] truncate">
-            {paper?.title || title || "Paper"}
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--color-border)] px-4 py-2 sm:px-6">
+        {canTypeset ? (
+          <div className="inline-flex rounded-[4px] border border-[var(--color-border)] p-[3px]" role="group" aria-label="Paper view">
+            {([
+              ["typeset", "Typeset"],
+              ["text", "Plain text"],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setChosenView(key)}
+                aria-pressed={view === key}
+                className={`rounded-[3px] px-3 py-1 text-[13px] transition-colors ${
+                  view === key
+                    ? "bg-[var(--color-bg-card)] text-[var(--color-text-primary)] shadow-[0_1px_2px_rgba(27,26,23,0.12)]"
+                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="text-[13px] text-[var(--color-text-muted)]">
+            {isStreaming ? (
+              <span className="inline-flex items-center gap-2">
+                <span className="status-dot running" aria-hidden />
+                Writing…
+              </span>
+            ) : (
+              "Draft"
+            )}
           </span>
-          {isStreaming && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--color-accent-subtle)] text-[var(--color-accent)] font-mono shrink-0">
-              streaming
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            onClick={handleCopy}
-            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] transition-colors"
-          >
-            {copied ? <Check className="w-3 h-3 text-[var(--color-success)]" /> : <Copy className="w-3 h-3" />}
-            <span className="hidden sm:inline">{copied ? "copied" : "copy"}</span>
+        )}
+
+        <div className="ml-auto flex items-center gap-1">
+          <button onClick={handleCopy} className="btn btn-quiet" title="Copy the Markdown">
+            {copied ? <Check className="h-4 w-4 text-[var(--color-success)]" /> : <Copy className="h-4 w-4" />}
+            <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
           </button>
-          <button
-            onClick={handleDownload}
-            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] transition-colors"
-          >
-            <Download className="w-3 h-3" />
-            <span className="hidden sm:inline">.md</span>
+          <button onClick={handleDownload} className="btn btn-quiet" title="Download as Markdown">
+            <Download className="h-4 w-4" />
+            <span className="hidden sm:inline">Markdown</span>
           </button>
-          {paper && sessionId && (
-            <button
-              onClick={() => setShowPdf(!showPdf)}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-colors ${
-                showPdf
-                  ? "text-[var(--color-accent)] bg-[var(--color-accent-subtle)]"
-                  : "text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)]"
-              }`}
-            >
-              <Eye className="w-3 h-3" />
-              <span className="hidden sm:inline">pdf</span>
-            </button>
-          )}
-          {paper && sessionId && (
+          {canTypeset && (
             <a
               href={`${API_URL}/api/research/${sessionId}/preview?print=1`}
               target="_blank"
               rel="noopener noreferrer"
-              title="Save as PDF (opens the print dialog; choose 'Save as PDF')"
-              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] transition-colors"
+              title="Opens the typeset paper with your browser's print dialog. Choose “Save as PDF”."
+              className="btn btn-primary !min-h-8 !text-[13px]"
             >
-              <ExternalLink className="w-3 h-3" />
-              <span className="hidden sm:inline">save pdf</span>
+              <Printer className="h-4 w-4" />
+              Save as PDF
             </a>
           )}
         </div>
       </div>
 
-      {/* Content area */}
-      {showPdf && paper && sessionId ? (
-        <div className="flex-1 overflow-hidden">
+      {view === "typeset" && canTypeset ? (
+        <div className="flex-1 overflow-hidden bg-[var(--color-bg-tertiary)]/60 p-0 sm:p-4">
           <iframe
             src={`${API_URL}/api/research/${sessionId}/preview`}
-            className="w-full h-full border-0"
-            title="PDF Preview"
+            className="sheet h-full w-full border-0 bg-white sm:mx-auto sm:max-w-[920px] sm:block"
+            title="Typeset paper"
           />
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
-          <article className="max-w-2xl mx-auto">
+        <div className="flex-1 overflow-y-auto">
+          <article className="mx-auto max-w-[68ch] px-5 py-10 sm:px-8">
             {paper?.title && (
-              <h1 className="text-lg sm:text-xl font-semibold text-[var(--color-text-primary)] mb-3 leading-tight">
+              <h1 className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] text-[var(--color-text-primary)] text-balance">
                 {paper.title}
               </h1>
             )}
             {paper?.authors && paper.authors.length > 0 && (
-              <p className="text-[11px] text-[var(--color-text-muted)] mb-4">
-                {paper.authors.join(", ")}
-              </p>
+              <p className="mt-2 font-serif italic text-[16px] text-[var(--color-text-muted)]">{paper.authors.join(", ")}</p>
             )}
             {paper?.abstract && (
-              <div className="mb-6 p-3 sm:p-4 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)]">
-                <div className="text-[9px] font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-2">
-                  Abstract
-                </div>
-                <p className="text-[12px] text-[var(--color-text-secondary)] leading-relaxed">
+              <div className="mt-8 border-y border-[var(--color-border)] py-5">
+                <p className="font-serif text-[16px] leading-[1.6] text-[var(--color-text-secondary)]">
+                  <span className="font-semibold italic text-[var(--color-text-primary)]">Abstract</span>
+                  {"—"}
                   {paper.abstract}
                 </p>
               </div>
             )}
-            <div className="prose prose-invert prose-sm max-w-none">
-              <MarkdownContent content={content} isStreaming={isStreaming} />
+            <div className={`paper mt-8 ${isStreaming ? "streaming-cursor" : ""}`}>
+              <MarkdownContent content={content} skipTitle={Boolean(paper?.title)} />
             </div>
           </article>
         </div>
@@ -152,132 +163,170 @@ export function PaperViewer({ markdown, title, paper, isStreaming, sessionId }: 
   );
 }
 
-function MarkdownContent({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
-  const lines = content.split("\n");
+/* ── Plain-text rendering ─────────────────────────────────────────── */
+
+const FIGURE_RE = /<div class="figure-container">[\s\S]*?<div class="figure-caption">([\s\S]*?)<\/div>\s*<\/div>/g;
+
+function stripHtml(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+type Block =
+  | { kind: "h1" | "h2" | "h3" | "p"; text: string }
+  | { kind: "ul" | "ol"; items: string[]; refs?: boolean }
+  | { kind: "figure"; caption: string };
+
+function parseBlocks(content: string): Block[] {
+  // Figures are SVG inside HTML; the plain view keeps only their caption.
+  const withFigures = content.replace(FIGURE_RE, (_, caption: string) => `\n@@FIGURE@@${stripHtml(caption).trim()}\n`);
+  const lines = withFigures.split("\n");
+  const blocks: Block[] = [];
+  let para: string[] = [];
+  let list: { kind: "ul" | "ol"; items: string[]; refs?: boolean } | null = null;
+  let inReferences = false;
+
+  const flushPara = () => {
+    if (para.length) blocks.push({ kind: "p", text: para.join(" ") });
+    para = [];
+  };
+  const flushList = () => {
+    if (list) blocks.push(list);
+    list = null;
+  };
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (line.startsWith("@@FIGURE@@")) {
+      flushPara();
+      flushList();
+      blocks.push({ kind: "figure", caption: line.slice(10) });
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    if (heading) {
+      flushPara();
+      flushList();
+      const level = heading[1].length as 1 | 2 | 3;
+      inReferences = /^(?:[IVXLC]+\.\s*)?references$/i.test(stripHtml(heading[2]).trim());
+      blocks.push({ kind: (`h${level}` as "h1" | "h2" | "h3"), text: stripHtml(heading[2]) });
+      continue;
+    }
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    const numbered = line.match(/^(?:\[\d+\]|\d+\.)\s+(.*)$/);
+    if (bullet || numbered) {
+      flushPara();
+      const kind = bullet ? "ul" : "ol";
+      if (!list || list.kind !== kind) {
+        flushList();
+        list = { kind, items: [], refs: inReferences };
+      }
+      list.items.push(stripHtml((bullet ?? numbered)![1]));
+      continue;
+    }
+    flushList();
+    const text = stripHtml(line);
+    if (text.trim()) para.push(text);
+  }
+  flushPara();
+  flushList();
+  return blocks;
+}
+
+function MarkdownContent({ content, skipTitle }: { content: string; skipTitle?: boolean }) {
+  const blocks = useMemo(() => {
+    const all = parseBlocks(content);
+    if (!skipTitle) return all;
+    // The header above already shows the title, authors and abstract, so drop
+    // the Markdown's own copy of them (everything before the first real section),
+    // keeping only the keywords line.
+    const firstSection = all.findIndex(
+      (b) => (b.kind === "h2" || b.kind === "h3") && !/^abstract$/i.test(b.text.trim())
+    );
+    if (firstSection <= 0) return all;
+    const keywords = all
+      .slice(0, firstSection)
+      .filter((b) => b.kind === "p" && /^\*\*keywords?:?\*\*/i.test(b.text));
+    return [...keywords, ...all.slice(firstSection)];
+  }, [content, skipTitle]);
 
   return (
-    <div className={`text-[12px] text-[var(--color-text-secondary)] leading-[1.8] ${isStreaming ? "streaming-cursor" : ""}`}>
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-
-        // Empty lines
-        if (!trimmed) {
-          return <div key={i} className="h-3" />;
+    <>
+      {blocks.map((b, i) => {
+        switch (b.kind) {
+          case "h1":
+            return <h2 key={i}>{renderInline(b.text)}</h2>;
+          case "h2":
+          case "h3":
+            return b.kind === "h2" ? <h2 key={i}>{renderInline(b.text)}</h2> : <h3 key={i}>{renderInline(b.text)}</h3>;
+          case "figure":
+            return (
+              <p key={i} className="figure-note">
+                {b.caption} The chart itself is in the Typeset view.
+              </p>
+            );
+          case "ul":
+            return (
+              <ul key={i} className="list-disc">
+                {b.items.map((it, j) => (
+                  <li key={j}>{renderInline(it)}</li>
+                ))}
+              </ul>
+            );
+          case "ol":
+            return (
+              <ol key={i} className={`list-decimal ${b.refs ? "references" : ""}`}>
+                {b.items.map((it, j) => (
+                  <li key={j}>{renderInline(it)}</li>
+                ))}
+              </ol>
+            );
+          default:
+            if (/^\*\*keywords?:?\*\*/i.test(b.text))
+              return (
+                <p key={i} className="!indent-0 font-sans text-[14px] text-[var(--color-text-secondary)]">
+                  {renderInline(b.text)}
+                </p>
+              );
+            return <p key={i}>{renderInline(b.text)}</p>;
         }
-
-        // Headers
-        if (trimmed.startsWith("### ")) {
-          return (
-            <h3 key={i} className="text-[13px] font-semibold text-[var(--color-text-primary)] mt-5 mb-2">
-              {renderInline(trimmed.slice(4))}
-            </h3>
-          );
-        }
-        if (trimmed.startsWith("## ")) {
-          return (
-            <h2 key={i} className="text-[14px] font-semibold text-[var(--color-text-primary)] mt-7 mb-2">
-              {renderInline(trimmed.slice(3))}
-            </h2>
-          );
-        }
-        if (trimmed.startsWith("# ")) {
-          return (
-            <h1 key={i} className="text-[18px] font-semibold text-[var(--color-text-primary)] mb-3">
-              {renderInline(trimmed.slice(2))}
-            </h1>
-          );
-        }
-
-        // List items
-        if (trimmed.startsWith("- ")) {
-          return (
-            <div key={i} className="ml-4 mb-0.5 text-[12px]">
-              <span className="mr-2 text-[var(--color-text-muted)]">{"\u2022"}</span>
-              {renderInline(trimmed.slice(2))}
-            </div>
-          );
-        }
-
-        // Numbered list
-        const numMatch = trimmed.match(/^(\d+)\.\s+(.+)/);
-        if (numMatch) {
-          return (
-            <div key={i} className="ml-4 mb-0.5 text-[12px]">
-              <span className="mr-2 text-[var(--color-text-muted)] font-mono text-[10px]">{numMatch[1]}.</span>
-              {renderInline(numMatch[2])}
-            </div>
-          );
-        }
-
-        // Regular paragraph
-        return (
-          <p key={i} className="mb-2">
-            {renderInline(trimmed)}
-          </p>
-        );
       })}
-    </div>
+    </>
   );
 }
 
+const INLINE_RE = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`|\[\d+(?:\s*[-–,]\s*\d+)*\])/g;
+
 function renderInline(text: string): React.ReactNode {
-  // Process bold and inline code
-  const parts: React.ReactNode[] = [];
-  let remaining = text;
-  let keyIdx = 0;
-
-  while (remaining.length > 0) {
-    // Bold
-    const boldMatch = remaining.match(/\*\*(.+?)\*\*/);
-    // Inline code
-    const codeMatch = remaining.match(/`(.+?)`/);
-    // Italic
-    const italicMatch = remaining.match(/\*(.+?)\*/);
-
-    const matches = [
-      boldMatch ? { type: "bold" as const, index: boldMatch.index!, match: boldMatch } : null,
-      codeMatch ? { type: "code" as const, index: codeMatch.index!, match: codeMatch } : null,
-      italicMatch ? { type: "italic" as const, index: italicMatch.index!, match: italicMatch } : null,
-    ].filter(Boolean) as { type: "bold" | "code" | "italic"; index: number; match: RegExpMatchArray }[];
-
-    if (matches.length === 0) {
-      parts.push(remaining);
-      break;
-    }
-
-    const first = matches.sort((a, b) => a.index - b.index)[0];
-
-    if (first.index > 0) {
-      parts.push(remaining.slice(0, first.index));
-    }
-
-    if (first.type === "bold") {
-      parts.push(
-        <strong key={keyIdx++} className="text-[var(--color-text-primary)] font-medium">
-          {first.match[1]}
-        </strong>
-      );
-    } else if (first.type === "code") {
-      parts.push(
-        <code key={keyIdx++} className="text-[11px] px-1 py-0.5 rounded bg-[var(--color-bg-tertiary)] text-[var(--color-accent)] font-mono">
-          {first.match[1]}
+  const parts = text.split(INLINE_RE);
+  return parts.map((part, i) => {
+    if (!part) return null;
+    if (part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith("`") && part.endsWith("`"))
+      return (
+        <code key={i} className="rounded-[2px] bg-[var(--color-bg-tertiary)] px-1 font-mono text-[0.85em]">
+          {part.slice(1, -1)}
         </code>
       );
-    } else if (first.type === "italic") {
-      parts.push(<em key={keyIdx++}>{first.match[1]}</em>);
-    }
-
-    remaining = remaining.slice(first.index + first.match[0].length);
-  }
-
-  return <>{parts}</>;
+    if (/^\[\d/.test(part)) return <span key={i} className="cite">{part}</span>;
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={i}>{part.slice(1, -1)}</em>;
+    return part;
+  });
 }
 
 function buildPaperMarkdown(paper: Paper): string {
   const parts: string[] = [];
   if (paper.title) parts.push(`# ${paper.title}\n`);
-  if (paper.authors?.length) parts.push(`**Authors:** ${paper.authors.join(", ")}\n`);
-  if (paper.abstract) parts.push(`## Abstract\n\n${paper.abstract}\n`);
   if (paper.sections?.length) {
     for (const s of paper.sections) {
       parts.push(`## ${s.heading}\n\n${s.content}\n`);
@@ -292,25 +341,18 @@ function buildPaperMarkdown(paper: Paper): string {
 
 function PaperViewerSkeleton() {
   return (
-    <div className="flex flex-col h-full">
-      <div className="px-4 py-2 border-b border-[var(--color-border)]">
-        <div className="skeleton skeleton-text w-48" />
+    <div className="flex h-full flex-col">
+      <div className="border-b border-[var(--color-border)] px-6 py-3">
+        <div className="skeleton skeleton-text w-32" />
       </div>
-      <div className="flex-1 px-6 py-6 overflow-hidden">
-        <div className="max-w-2xl mx-auto space-y-4">
-          <div className="skeleton skeleton-text w-64 h-5" />
+      <div className="flex-1 overflow-hidden">
+        <div className="mx-auto max-w-[68ch] space-y-5 px-8 py-10">
+          <div className="skeleton h-7 w-3/4" />
           <div className="skeleton skeleton-text w-40" />
-          <div className="skeleton skeleton-card" />
-          <div className="space-y-2">
-            <div className="skeleton skeleton-text w-full" />
-            <div className="skeleton skeleton-text w-5/6" />
-            <div className="skeleton skeleton-text w-full" />
-            <div className="skeleton skeleton-text w-3/4" />
-          </div>
-          <div className="space-y-2">
-            <div className="skeleton skeleton-text w-full" />
-            <div className="skeleton skeleton-text w-4/5" />
-            <div className="skeleton skeleton-text w-full" />
+          <div className="space-y-2.5 pt-4">
+            {[100, 96, 100, 88, 100, 70].map((w, i) => (
+              <div key={i} className="skeleton skeleton-text" style={{ width: `${w}%` }} />
+            ))}
           </div>
         </div>
       </div>

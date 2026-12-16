@@ -125,10 +125,10 @@ researchos/
 │   └── tests/                 # Backend test suite
 ├── frontend/
 │   ├── src/
-│   │   ├── app/               # Next.js pages
+│   │   ├── app/               # Next.js pages, global styles, self-hosted fonts
 │   │   ├── components/         # React components
-│   │   │   ├── research/       # Research UI components
-│   │   │   └── three/          # 3D background effects
+│   │   │   ├── layout/         # Header and wordmark
+│   │   │   └── research/       # Research UI components
 │   │   ├── hooks/             # WebSocket & research hooks
 │   │   ├── stores/            # Zustand state management
 │   │   └── lib/               # API client, types, utils

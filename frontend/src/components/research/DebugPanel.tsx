@@ -2,7 +2,7 @@
 
 
 import { useResearchStore } from "@/stores/research-store";
-import { Terminal, Cpu, FileText, Globe, BookOpen, Key, X } from "lucide-react";
+import { X } from "lucide-react";
 import { AGENT_CONFIG } from "@/lib/types";
 
 export function DebugPanel({ onClose }: { onClose?: () => void }) {
@@ -16,22 +16,18 @@ export function DebugPanel({ onClose }: { onClose?: () => void }) {
   const activeAgentConfig = currentAgent ? AGENT_CONFIG[currentAgent] : null;
 
   const debugData = latestDebug?.data as Record<string, unknown> | undefined;
-  const currentTopic = (debugData?.topic as string) || prompt || "Autonomous Multi-Agent Systems";
+  const currentTopic = (debugData?.topic as string) || prompt || "—";
   const currentPrompt = (debugData?.prompt as string) || "";
   const currentResponse = (debugData?.response as string) || "";
 
   return (
     <div className="h-full flex flex-col w-full bg-[var(--color-bg-secondary)]">
       {/* Header */}
-      <div className="p-3 sm:p-4 border-b border-[var(--color-border)] bg-[var(--color-bg-primary)]/50 flex items-center justify-between shrink-0">
+      <div className="p-3 sm:p-4 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <Terminal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-accent)]" />
-          <h3 className="text-[11px] sm:text-sm font-bold text-[var(--color-text-primary)]">Debug</h3>
+          <h3 className="eyebrow !text-[var(--color-text-primary)]">Model input and output</h3>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[9px] sm:text-[10px] bg-[var(--color-accent)]/15 text-[var(--color-accent)] px-1.5 sm:px-2 py-0.5 rounded font-mono font-bold">
-            LIVE
-          </span>
           {onClose && (
             <button onClick={onClose} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors">
               <X className="w-3.5 h-3.5" />
@@ -41,53 +37,48 @@ export function DebugPanel({ onClose }: { onClose?: () => void }) {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 sm:gap-4 text-xs">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 sm:gap-4 text-[13px]">
         {/* Current Topic */}
-        <DebugSection label="Current Topic" icon={<Cpu className="w-3 h-3 text-[var(--color-accent)]" />}>
-          <span className="font-semibold text-[var(--color-text-primary)] text-[11px] sm:text-xs">{currentTopic}</span>
+        <DebugSection label="Topic">
+          <span className="font-semibold text-[var(--color-text-primary)] text-[13px] sm:text-[13px]">{currentTopic}</span>
         </DebugSection>
 
         {/* Current Agent */}
-        <DebugSection label="Current Agent">
+        <DebugSection label="Step">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-[var(--color-text-primary)] capitalize text-[11px] sm:text-xs">
-              {currentAgent ? currentAgent.replace("_", " ") : "Idle"}
+            <span className="font-semibold text-[var(--color-text-primary)] capitalize text-[13px] sm:text-[13px]">
+              {currentAgent ? (activeAgentConfig?.label ?? currentAgent.replace(/_/g, " ")) : "Idle"}
             </span>
             {activeAgentConfig && (
-              <div
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-sm sm:text-base"
-                style={{ backgroundColor: `${activeAgentConfig.color}20`, border: `1px solid ${activeAgentConfig.color}40` }}
-              >
-                {activeAgentConfig.icon}
-              </div>
+              <span className="status-dot running" aria-hidden />
             )}
           </div>
         </DebugSection>
 
         {/* Current Prompt */}
-        <DebugSection label="Current Prompt" icon={<Cpu className="w-3 h-3 text-[var(--color-accent)]" />}>
-          <div className="h-24 sm:h-32 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-lg font-mono text-[9px] sm:text-[10px] text-[var(--color-text-secondary)] whitespace-pre-wrap">
-            {currentPrompt || "No prompt payload in current agent step."}
+        <DebugSection label="Prompt sent">
+          <div className="h-24 sm:h-32 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-[4px] font-mono text-[11px] sm:text-[12px] text-[var(--color-text-secondary)] whitespace-pre-wrap">
+            {currentPrompt || "The current step hasn't sent a prompt yet."}
           </div>
         </DebugSection>
 
         {/* Current LLM Response */}
-        <DebugSection label="Current LLM Response" icon={<FileText className="w-3 h-3 text-[var(--color-success)]" />}>
-          <div className="h-32 sm:h-44 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-lg font-mono text-[9px] sm:text-[10px] text-[var(--color-text-primary)] whitespace-pre-wrap">
-            {currentResponse || "Waiting for active LLM generation response..."}
+        <DebugSection label="Model response">
+          <div className="h-32 sm:h-44 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-[4px] font-mono text-[11px] sm:text-[12px] text-[var(--color-text-primary)] whitespace-pre-wrap">
+            {currentResponse || "Waiting for the model to answer…"}
           </div>
         </DebugSection>
 
         {/* Current Sources */}
-        <DebugSection label="Current Sources" icon={<Globe className="w-3 h-3 text-[var(--color-info)]" />} count={sources.length}>
-          <div className="max-h-24 sm:max-h-28 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-lg flex flex-col gap-1.5">
+        <DebugSection label="Sources" count={sources.length}>
+          <div className="max-h-24 sm:max-h-28 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-[4px] flex flex-col gap-1.5">
             {sources.length === 0 ? (
-              <span className="text-[9px] sm:text-[10px] text-[var(--color-text-muted)] italic">No sources collected yet.</span>
+              <span className="text-[11px] sm:text-[12px] text-[var(--color-text-muted)] italic">None yet.</span>
             ) : (
               sources.map((s, idx) => (
                 <div key={idx} className="flex flex-col pb-1.5 border-b border-[var(--color-border)] last:border-b-0">
-                  <span className="font-semibold text-[9px] sm:text-[10px] text-[var(--color-text-primary)] truncate">{s.title || "Untitled Source"}</span>
-                  <a href={s.url} target="_blank" rel="noreferrer" className="text-[8px] sm:text-[9px] text-[var(--color-accent)] truncate hover:underline">
+                  <span className="font-semibold text-[11px] sm:text-[12px] text-[var(--color-text-primary)] truncate">{s.title || "Untitled Source"}</span>
+                  <a href={s.url} target="_blank" rel="noreferrer" className="text-[11px] sm:text-[11px] text-[var(--color-accent)] truncate hover:underline">
                     {s.url}
                   </a>
                 </div>
@@ -97,15 +88,14 @@ export function DebugPanel({ onClose }: { onClose?: () => void }) {
         </DebugSection>
 
         {/* Current Citations */}
-        <DebugSection label="Current Citations" icon={<BookOpen className="w-3 h-3 text-[var(--color-warning)]" />} count={citations.length}>
-          <div className="max-h-24 sm:max-h-28 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-lg flex flex-col gap-1">
+        <DebugSection label="References" count={citations.length}>
+          <div className="max-h-24 sm:max-h-28 overflow-y-auto p-2 bg-[var(--color-bg-primary)] border border-[var(--color-border)] rounded-[4px] flex flex-col gap-1">
             {citations.length === 0 ? (
-              <span className="text-[9px] sm:text-[10px] text-[var(--color-text-muted)] italic">No citations verified yet.</span>
+              <span className="text-[11px] sm:text-[12px] text-[var(--color-text-muted)] italic">None yet.</span>
             ) : (
               citations.map((c, idx) => (
-                <div key={idx} className="flex items-start gap-1 text-[9px] sm:text-[10px] text-[var(--color-text-secondary)]">
-                  <Key className="w-3 h-3 text-[var(--color-warning)] shrink-0 mt-0.5" />
-                  <span>
+                <div key={idx} className="flex items-start gap-1 text-[11px] sm:text-[12px] text-[var(--color-text-secondary)]">
+                                    <span>
                     <strong className="text-[var(--color-text-primary)]">{c.key}:</strong> {c.ieee_format}
                   </span>
                 </div>
@@ -131,11 +121,11 @@ function DebugSection({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[9px] sm:text-[10px] uppercase font-bold text-[var(--color-text-muted)] tracking-wider flex items-center gap-1">
+      <span className="text-[11px] sm:text-[12px] uppercase font-semibold text-[var(--color-text-muted)] tracking-[0.12em] flex items-center gap-1">
         {icon}
         {label}
         {count !== undefined && (
-          <span className="text-[8px] sm:text-[9px] text-[var(--color-text-muted)] font-normal">({count})</span>
+          <span className="text-[11px] sm:text-[11px] text-[var(--color-text-muted)] font-normal">({count})</span>
         )}
       </span>
       {children}

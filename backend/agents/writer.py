@@ -49,7 +49,8 @@ Writing Rules:
 - Academic, formal, human-like scholarly tone.
 - Avoid repetitive AI/LLM transition patterns (such as 'Furthermore', 'Moreover', 'In conclusion', 'It is crucial to note', 'Indeed', 'Testament to', 'As shown in').
 - Avoid generic conclusions or template paragraphs. Use domain-specific terminology, critical analysis, comparative discussion, and novel insights.
-- Do NOT copy source sentences. Paraphrase all claims aggressively to maintain plagiarism < 4% and AI detection < 5%.
+- Do NOT copy source sentences. Put each claim in your own words and cite where it came from.
+- Write plainly: concrete subjects, active verbs, no throat-clearing ("It is important to note"), no inflated words ("pivotal", "landscape", "delve", "testament to") and no filler openers ("Furthermore", "Moreover") unless the logic needs them.
 - Every factual claim must have a citation
 - Use IEEE section numbering (I, II, III...) with ALL CAPS headings
 - MANDATORY sections: Introduction, Literature Review, Methodology, Findings, Discussion, Limitations, Conclusion
