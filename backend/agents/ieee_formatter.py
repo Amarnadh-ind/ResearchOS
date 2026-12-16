@@ -127,7 +127,8 @@ class IEEEFormatterAgent(BaseAgent):
                 "title": title,
                 "authors": ["ResearchOS Autonomous System"],
                 "abstract": abstract,
-                "keywords": input_data.get("keywords", input_data.get("prompt", "").split()[:5]),
+                # Never invent keywords by splitting the prompt ("and", "the", ...).
+                "keywords": input_data.get("keywords") or [],
                 "sections": ieee_sections,
                 "references": refs,
                 "conclusion": conclusion,

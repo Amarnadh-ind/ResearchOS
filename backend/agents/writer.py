@@ -50,6 +50,7 @@ Writing Rules:
 - Avoid repetitive AI/LLM transition patterns (such as 'Furthermore', 'Moreover', 'In conclusion', 'It is crucial to note', 'Indeed', 'Testament to', 'As shown in').
 - Avoid generic conclusions or template paragraphs. Use domain-specific terminology, critical analysis, comparative discussion, and novel insights.
 - Do NOT copy source sentences. Put each claim in your own words and cite where it came from.
+- Title: plain and specific, the way a journal title reads (e.g. "Freight Traffic and Revenue on India's Dedicated Freight Corridors, 2016-2024"). Never open with "The Transformative Impact of", "A Comprehensive Study of", "Unveiling", "Navigating" or "Exploring".
 - Write plainly: concrete subjects, active verbs, no throat-clearing ("It is important to note"), no inflated words ("pivotal", "landscape", "delve", "testament to") and no filler openers ("Furthermore", "Moreover") unless the logic needs them.
 - Every factual claim must have a citation
 - Use IEEE section numbering (I, II, III...) with ALL CAPS headings

@@ -494,6 +494,7 @@ async def get_paper_preview(
         _build_sections_html,
         _escape_html,
         _font_css_from_name,
+        keywords_html,
     )
 
     title = _escape_html(paper_data.get("title", "Research Paper"))
@@ -546,7 +547,7 @@ async def get_paper_preview(
         affiliation=affiliation,
         email_html=email_html,
         abstract=abstract,
-        keywords=keywords,
+        keywords_html=keywords_html(keywords),
         font_css=font_family,
         column_count=column_count,
         content_html=content_html,

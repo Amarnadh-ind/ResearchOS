@@ -254,3 +254,36 @@ def test_print_view_triggers_browser_print():
 
     src = inspect.getsource(research.get_paper_preview)
     assert "window.print()" in src and "print: int = 0" in src
+
+
+@pytest.mark.asyncio
+async def test_formatter_gate_strips_dangling_markers_from_abstract(monkeypatch):
+    """Live paper had [10] and [17] in the abstract with only 6 references."""
+    from agents.ieee_formatter import IEEEFormatterAgent
+    from graph import nodes
+
+    class FakeFormatter(IEEEFormatterAgent):
+        async def run(self, input_data, context=None):
+            assert input_data["keywords"] == ["freight", "rail"]
+            return {"status": "success", "data": {
+                "title": "T", "abstract": "Costs rose [1, 10] and fell [17].",
+                "conclusion": "Done [9].",
+                "keywords": input_data["keywords"],
+                "sections": [{"heading": "I. A", "content": "Fine [2]."}], "references": []}}
+
+    monkeypatch.setattr(nodes, "IEEEFormatterAgent", FakeFormatter)
+    state = {"prompt": "p", "visual_mode": "none", "keywords": ["freight", "rail"],
+             "citations": [{"verified": True, "ieee_format": f"[{i}] r", "url": f"https://x/{i}"}
+                           for i in (1, 2)]}
+    out = await nodes.ieee_formatter_node(state)
+    paper = out["final_paper"]
+    assert paper["abstract"] == "Costs rose [1] and fell."
+    assert paper["conclusion"] == "Done."
+    assert paper["unresolved_citation_markers"] == []
+
+
+def test_index_terms_line_is_omitted_without_keywords():
+    from services.pdf_generator import keywords_html
+
+    assert keywords_html("") == ""
+    assert "Index Terms" in keywords_html("freight, rail")

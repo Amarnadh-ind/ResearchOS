@@ -983,6 +983,7 @@ async def ieee_formatter_node(state: ResearchState) -> dict:
         input_data={
             "prompt": state.get("prompt", ""),
             "topic": topic,
+            "keywords": (state.get("keywords") or [])[:6],
             "title": state.get("paper_title", ""),
             "abstract": state.get("paper_abstract", ""),
             "sections": state.get("paper_sections", []),
@@ -1018,16 +1019,21 @@ async def ieee_formatter_node(state: ResearchState) -> dict:
     data["references"] = [c.get("ieee_format") or c.get("url") for c in verified_citations]
     data["citations"] = verified_citations
     dropped = max(0, len(model_refs) - len(data["references"]))
-    bad_markers = unresolved_markers(data.get("sections", []), len(data["references"]))
+    # The abstract and conclusion carry markers too, so check them with the
+    # sections (as stand-in section dicts, written back after cleaning).
+    prose_fields = [f for f in ("abstract", "conclusion") if isinstance(data.get(f), str)]
+    extra = [{"content": data[f]} for f in prose_fields]
+    targets = list(data.get("sections", []) or []) + extra
+    bad_markers = unresolved_markers(targets, len(data["references"]))
     if bad_markers:
         from services.citation_verifier import strip_unresolved_markers
 
         data["removed_citation_markers"] = strip_unresolved_markers(
-            data.get("sections", []), len(data["references"])
+            targets, len(data["references"])
         )
-    data["unresolved_citation_markers"] = unresolved_markers(
-        data.get("sections", []), len(data["references"])
-    )
+        for f, holder in zip(prose_fields, extra):
+            data[f] = holder["content"]
+    data["unresolved_citation_markers"] = unresolved_markers(targets, len(data["references"]))
     if dropped or bad_markers:
         logger.warning(
             "reference_integrity_gate",

@@ -67,6 +67,16 @@ KATEX_CSS_INLINE, KATEX_JS_INLINE, KATEX_AUTO_INLINE = _load_katex()
 _KATEX_OK = bool(KATEX_JS_INLINE and KATEX_AUTO_INLINE and KATEX_CSS_INLINE)
 
 # ── Master HTML Template ─────────────────────────────────────────────
+def keywords_html(keywords: str) -> str:
+    """The IEEE "Index Terms" line, or nothing when there are no keywords."""
+    if not (keywords or "").strip():
+        return ""
+    return (
+        '<p class="no-indent" style="font-size: 9pt; line-height: 1.3; margin-bottom: 12pt; '
+        f'text-align: justify;"><strong><em>Index Terms</em>&mdash;{keywords}</strong></p>'
+    )
+
+
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -368,9 +378,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <p class="no-indent" style="font-size: 9pt; line-height: 1.3; margin-bottom: 6pt; text-align: justify;">
         <strong><em>Abstract</em>&mdash;{abstract}</strong>
       </p>
-      <p class="no-indent" style="font-size: 9pt; line-height: 1.3; margin-bottom: 12pt; text-align: justify;">
-        <strong><em>Index Terms</em>&mdash;{keywords}</strong>
-      </p>
+      {keywords_html}
     </div>
 
     {content_html}
@@ -1086,7 +1094,7 @@ class PDFGenerator:
             affiliation=affiliation,
             email_html=email_html,
             abstract=abstract,
-            keywords=keywords,
+            keywords_html=keywords_html(keywords),
             font_css=font_family,
             column_count=column_count,
             content_html=content_html,

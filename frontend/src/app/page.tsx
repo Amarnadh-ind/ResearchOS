@@ -471,10 +471,12 @@ function Workspace({ research }: { research: Research }) {
               title="Live connection to the research server"
             >
               <span
-                className={`status-dot ${research.isConnected ? "completed" : research.reconnecting ? "running" : "pending"}`}
+                className={`status-dot ${
+                  isComplete || research.isConnected ? "completed" : research.reconnecting ? "running" : "pending"
+                }`}
                 aria-hidden
               />
-              {research.reconnecting ? "Reconnecting" : research.isConnected ? "Live" : isComplete ? "Done" : "Offline"}
+              {isComplete ? "Done" : research.reconnecting ? "Reconnecting" : research.isConnected ? "Live" : "Offline"}
             </span>
             <button
               onClick={() => setDebugOpen((v) => !v)}
